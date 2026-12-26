@@ -8,7 +8,7 @@ one that was.
 state.json    {"checked": when, "online": is GitHub in reach, "programs": {name: {"commit", "mark", "when", "target", "date", "news", "changes", "fits", "why", "full", "size", "trouble"}}}
               commit: what is installed; mark: how its files looked then; target: what it should be; news: how many changes in
               between; changes: what they are, in words; full: does all of it work on this laptop; size: in bytes
-log.jsonl     one line for everything that was done: {"t", "what", "name", "commit", "code", "secs"}
+log.jsonl     one line for everything that was done: {"t", "what", "name", "commit", "code", "secs"}, with "update" if it was there already
 output/       what was printed meanwhile, if it was done in the window
 reports/      see report.py
 """
@@ -485,7 +485,7 @@ def ended(code):
 
 def install(p):
     """Puts a program in or renews it; the exit code of its installer, 3 if it does not fit, 2 if it could not be had."""
-    began = time.time()
+    began, update = time.time(), dict(update=True) if p.here else {}
     commit, code = "", 2
     try:
         stage(p, "download")
@@ -513,7 +513,7 @@ def install(p):
         import report
 
         report.tables()
-    note(what="install", name=p.name, commit=commit, code=code, secs=round(time.time() - began))
+    note(what="install", name=p.name, commit=commit, code=code, secs=round(time.time() - began), **update)
     stage(p, "done" if code == 0 else "failed")
     return code
 

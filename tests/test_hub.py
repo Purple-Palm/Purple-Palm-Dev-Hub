@@ -135,6 +135,9 @@ def main():
     ok("with all that is new for this laptop", state("fan-pilot")["changes"] == ["Второе.", "Первое."], state("fan-pilot"))
     r = hub("update")
     ok("an update", r.returncode == 0 and open(LOCAL + "/lib/fan-pilot/ui.py").read() == "x = 3\n" and not state("fan-pilot")["news"], r.out)
+    with open(HOME + "/.local/state/purple-palm-hub/log.jsonl") as f:
+        done = [json.loads(s) for s in f if '"fan-pilot"' in s]
+    ok("the journal tells one from the other", [e.get("update") for e in done] == [None, True], done)
 
     # what stable means, and dev
     git("fan-pilot", "tag", "stable")

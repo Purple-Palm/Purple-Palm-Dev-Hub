@@ -233,9 +233,20 @@ def moment(t, now):
     return time.strftime("%H:%M" if day(t) == day(now) else "%d.%m, %H:%M", time.localtime(t))
 
 
-def about(p, kind, known, live, service, name, now):
+def arrived(p, known, log):
+    """When it was installed: the journal knows it, unless somebody did it without the hub; then the time of the last change has to do."""
+    for e in log:
+        if e["name"] == p.name and not e.get("code"):
+            if e["what"] in ("remove", "purge"):
+                break
+            if e["what"] == "install" and not e.get("update"):
+                return e["t"]
+    return known.get("when", 0)
+
+
+def about(p, kind, known, live, service, name, now, log=()):
     """The lines of its page: [(what, the words, "fine", "care", "wrong" or "")]. kind: as in hub.status(); known: from state.json; live
-    and service: from Watch; name: of the laptop."""
+    and service: from Watch; name: of the laptop; log: hub.log()."""
     list_ = lambda *parts: ", ".join(filter(None, parts))
     out = []
     if live.get("line"):
@@ -260,7 +271,8 @@ def about(p, kind, known, live, service, name, now):
         out.append(("Версия", "не проверена" if kind == "unknown" else list_(date, p.here and "последняя"), ""))
     bytes_ = known.get("size") and size(known["size"])
     if p.here:
-        out.append(("Установлена", list_(known.get("when") and day(known["when"]), bytes_) or "без хаба", ""))
+        t = arrived(p, known, log)
+        out.append(("Установлена", list_(t and day(t), bytes_) or "без хаба", ""))
     elif kind == "absent":
         out += [("Размер", bytes_, "")] if bytes_ else []
         out.append(("Будет добавлено", "значок в трее" if p.own else "служба, значок в трее", ""))

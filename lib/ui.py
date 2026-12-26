@@ -53,7 +53,7 @@ QUESTION = """Программы Purple Palm проверены на небол�
 
 Имена, пароли, сетевые адреса и серийные номера не отправляются. Решение можно изменить в настройках."""
 SIZES = 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 27, 30
-DONE = dict(install="Установка", renew="Обновление хаба", remove="Удаление", purge="Полное удаление")
+DONE = dict(install="Установка", update="Обновление", renew="Обновление хаба", remove="Удаление", purge="Полное удаление")
 
 
 def ago(t, now):
@@ -518,7 +518,7 @@ class App:
             if here:
                 pill(c, x, yy, W, t)
             c.put(x + 2, yy, time.strftime("%d.%m.%Y  %H:%M", time.localtime(e["t"])), TEXT if here else DIM)
-            c.put(x + 22, yy, DONE.get(e["what"], e["what"]), WHITE if here else TEXT, bold=here)
+            c.put(x + 22, yy, DONE.get("update" if e.get("update") else e["what"], e["what"]), WHITE if here else TEXT, bold=here)
             c.put(x + 42, yy, hub.ALL[e["name"]].title if e["name"] in hub.ALL else e["name"], WHITE if here else TEXT, bold=here)
             ok = not e.get("code")
             word = "✓ выполнено" if ok else "✗ прервано" if e["code"] == 130 else "✗ ошибка"

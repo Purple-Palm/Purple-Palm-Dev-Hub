@@ -42,7 +42,7 @@ def names():
         ok("the name " + (name or "of nothing"), facts.model(d) == name, facts.model(d))
     for full, name in (
         ("AMD A6-9220 RADEON R4, 5 COMPUTE CORES 2C+3G", "AMD A6-9220"), ("AMD Ryzen 7 5800H with Radeon Graphics", "AMD Ryzen 7 5800H"),
-        ("AMD Ryzen AI 9 HX 370 w/ Radeon 890M", "AMD Ryzen AI 9 HX 370"), ("AMD Ryzen 9 7950X 16-Core Processor", "AMD Ryzen 9 7950X"),
+        ("AMD Ryzen 9 8945HS w/ Radeon 780M Graphics", "AMD Ryzen 9 8945HS"), ("AMD Ryzen 9 7950X 16-Core Processor", "AMD Ryzen 9 7950X"),
         ("Intel(R) Core(TM) i7-8550U CPU @ 1.80GHz", "Intel Core i7-8550U"), ("11th Gen Intel(R) Core(TM) i7-1165G7 @ 2.80GHz", "Intel Core i7-1165G7"),
         ("Intel(R) Core(TM) Ultra 7 155H", "Intel Core Ultra 7 155H"),
     ):  # fmt: skip
@@ -154,6 +154,12 @@ def pages():
         "Сейчас": ("57 °C, 1 700 об/мин", "fine"), "Служба": ("работает с 14:30", "fine"), "Этот ноутбук": ("HP 15-bw0xx, полная поддержка", ""),
         "Версия": ("от 25.12.2026, последняя", ""), "Установлена": ("20.12.2026, 412 КБ", ""),
     }, d)  # fmt: skip
+    log = [dict(t=now - 86400 * n, what=what, name=name, code=code, **more) for n, what, name, code, more in (
+        (0, "install", "fan-pilot", 0, dict(update=True)), (1, "install", "arch-update", 0, {}), (2, "install", "fan-pilot", 2, {}),
+        (3, "install", "fan-pilot", 0, {}), (4, "remove", "fan-pilot", 0, {}), (5, "install", "fan-pilot", 0, {}),
+    )]  # fmt: skip
+    ok("the day it came, not that of an update", facts.arrived(fan, k, log) == now - 3 * 86400, facts.arrived(fan, k, log))
+    ok("nobody knows the day", facts.arrived(fan, k, log[:3]) == facts.arrived(fan, k, log[4:]) == k["when"])
     d = page(fan, "new", {}, ("failed", 0), news=3, full=False)
     ok("with something new", d["Новая версия"] == ("от 25.12.2026, изменений: 3", "care") and "Версия" not in d and "Сейчас" not in d, d)
     ok("a service in trouble", d["Служба"] == ("остановлена из-за ошибки", "wrong"), d)

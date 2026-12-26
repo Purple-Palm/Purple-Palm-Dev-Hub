@@ -71,10 +71,11 @@ class Model:
             self.programs[p.name] = k | more.get(p.name.replace("-", "_"), {})
         self.here = here.split()
         self.log = [
-            dict(t=now - 3600 * 5, what="install", name="fan-pilot", commit="b" * 40, code=0, secs=14),
+            dict(t=now - 3600 * 5, what="install", name="fan-pilot", commit="b" * 40, code=0, secs=14, update=True),
             dict(t=now - DAY, what="install", name="palm-monitor", commit="", code=2, secs=3),
             dict(t=now - DAY * 2, what="remove", name="palm-monitor", code=0, secs=4),
             dict(t=now - DAY * 6, what="install", name="battery-workout", commit="a" * 40, code=0, secs=31),
+            dict(t=now - DAY * 6, what="install", name="fan-pilot", commit="a" * 40, code=0, secs=27),
         ]
 
     def reload(self):
