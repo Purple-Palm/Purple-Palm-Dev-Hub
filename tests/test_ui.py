@@ -206,6 +206,10 @@ def reports():
         ended = wait(lambda: m.job.code is not None)
         ok(name, ended and m.job.code == 0 and asked[n:].count("report --send") == sent, (m.job.code, asked[n:]))
         m.finish()
+    a = ui.App(m)
+    report.allow("daily", False)  # in a terminal
+    a.key("s")
+    ok("the settings are read when their screen is opened", a.screen == "settings" and not m.conf["daily"] and m.conf["errors"], m.conf)
 
 
 class Painter:

@@ -77,6 +77,9 @@ class Model:
             dict(t=now - DAY * 6, what="install", name="battery-workout", commit="a" * 40, code=0, secs=31),
         ]
 
+    def reload(self):
+        pass
+
     def known(self, p):
         return self.programs[p.name]
 

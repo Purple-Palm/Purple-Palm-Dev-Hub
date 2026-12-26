@@ -164,6 +164,7 @@ class App:
             return self.key_work(k)
         k = LATIN.get(k, k)
         if k in ("settings", "s") and self.screen == "list":
+            self.m.reload()  # the command in a terminal may have changed them
             self.screen, self.line = "settings", 0
         elif k in ("journal", "j") and self.screen == "list":
             self.screen, self.line, self.first = "journal", 0, 0
