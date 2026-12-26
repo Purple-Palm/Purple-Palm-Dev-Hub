@@ -185,9 +185,69 @@ def pill(c, x, y, w, t=0, ramp=ARCH):
 
 
 def switch(c, x, y, on):
-    """ВКЛ or ВЫКЛ; x is the column after it."""
-    word = "ВКЛ" if on else "ВЫКЛ"
-    c.badge(x - len(word) - 2, y, word, GOOD if on else DIM)
+    """A slider with two ends, four cells wide; what it means stands beside it in words."""
+    c.put(x, y, "━━━━", GOOD if on else MUTED)
+    c.put(x + 3 * on, y, "●", WHITE if on else DIM)
+
+
+def slider(c, x, y, w, at, n):
+    """Place `at` of `n` on a line."""
+    knob = round(at / (n - 1) * (w - 1))
+    for i in range(w):
+        c.put(x + i, y, "●" if i == knob else "━", WHITE if i == knob else ARCH(i / 40) if i < knob else FAINT)
+
+
+def options(c, x, y, w, groups, row, hover=None):
+    """A page of settings from row y to the hints. groups: [(heading, [(name, value, the value in words, explanation), ...]), ...];
+    a value is True or False for a switch, (at, n) for a slider with n places, None if it is not known. `row` counts the lines of all
+    groups. The explanation of the chosen line stands on a plate beside it, or below everything in a narrow window. Clicks:
+    "row 2", "flip 2", "less 2", "more 2", and "pick 2 5" for place 5 of the slider in line 2."""
+    n, side = sum(len(lines) for _, lines in groups), w >= 112
+    room = c.h - 3 - y - 3 * (not side)
+    loose = room >= n * 2 + len(groups) * 2 - 1
+    gap = room >= (n * 2 + len(groups) * 3 - 2 if loose else n + len(groups) * 2 - 1)
+    wide, at, i = 76 if side else w, x + 37, 0
+    over = hover.split()[1] if hover and hover.split()[0] in ("row", "flip", "less", "more", "pick") else ""
+    for heading, lines in groups:
+        c.sweep(x, y, heading, ARCH, 0, 50)
+        y += 1 + loose
+        for name, value, words, why in lines:
+            here = i == row
+            if here or over == str(i):
+                for q in range(wide):
+                    k = 0.26 * (1 if side else min(1, (wide - q) / 24)) if here else 0.35 * min(1, (wide - q) / 24)
+                    c.put(x + q, y, " ", bg=lerp(BG, ARCH(q / 130 + 0.02) if here else FAINT, k))
+            if here:
+                c.put(x, y, "▌", PINK)
+                chosen = y, why
+            c.put(x + 3, y, name, WHITE if here else TEXT, bold=here)
+            c.hit(x, y, wide, f"row {i}")
+            if type(value) is tuple:
+                c.put(at - 2, y, "◂", PINK if here else MUTED)
+                slider(c, at + 1, y, 14, *value)
+                c.put(at + 16, y, "▸", PINK if here else MUTED)
+                c.hit(at - 3, y, 3, f"less {i}")
+                c.hit(at + 15, y, 4, f"more {i}")
+                for q in range(14):
+                    c.hit(at + 1 + q, y, 1, f"pick {i} {round(q / 13 * (value[1] - 1))}")
+            elif value is not None:
+                switch(c, at + 1, y, value)
+                c.hit(at, y, x + wide - at, f"flip {i}")
+            c.put(at + 21, y, words, WHITE if here else DIM if not value else TEXT, bold=here)
+            y += 1 + loose
+            i += 1
+        y += gap
+    top, why = chosen
+    if side:
+        text = wrap(why, w - wide - 6)
+        high = len(text) + 2
+        top = max(3, min(top - 1, c.h - 3 - high))
+        c.panel(x + wide, top, w - wide, high, PANEL2)
+        for q, s in enumerate(text):
+            c.put(x + wide + 3, top + 1 + q, s, TEXT)
+    else:
+        for q, s in enumerate(wrap(why, w)[:2]):
+            c.put(x, c.h - 5 + q, s, DIM)
 
 
 def bar(c, x, y, w, part, t=0, ramp=RUN):
@@ -214,7 +274,10 @@ def steps(c, x, y, w, names, now, t=0, ramp=RUN):
 
 def hints(c, y, keys, hover=None):
     """What the keys do, in the middle of a row: [("Enter", "открыть", "enter"), ...]; a click does the third."""
-    x = (c.w - sum(len(k) + len(s) + 1 for k, s, _ in keys) - 3 * (len(keys) - 1)) // 2
+    wide = lambda: sum(len(k) + len(s) + 4 for k, s, _ in keys) - 3
+    while wide() > c.w - 2 and any(not act for *_, act in keys):
+        keys = [k for k in keys if k[2]]  # a narrow window: what cannot be clicked goes first
+    x = (c.w - wide()) // 2
     for k, s, act in keys:
         n = len(k) + len(s) + 1
         hot = act and hover == act + "#hint"
@@ -249,7 +312,8 @@ STARS = [
 
 
 def sky(c, t, ramp=ARCH, k=1.0):
-    """Stars that drift, and two thin waves near the bottom. Drawn last: it keeps two cells away from everything else."""
+    """Stars that drift, and two thin waves near the bottom. Drawn last: it keeps two cells away from everything else, the
+    buttons of the window included."""
     t = math.floor(t * 6) / 6  # six steps a second look the same as thirty, and nearly every row stays as it was
     cells = []
     for sx, sy, speed, phase, ch in STARS[: max(1, c.w * c.h // 36)]:
@@ -267,7 +331,7 @@ def sky(c, t, ramp=ARCH, k=1.0):
     for x, y, _, _ in cells:
         if 0 <= y < c.h and y not in free:
             ch, bg = c.ch[y], c.bg[y]
-            free[y] = [ch[i] == " " and bg[i] is BG for i in range(c.w)]
+            free[y] = [ch[i] == " " and bg[i] is BG for i in range(c.w - 12 * (not y))]
     for x, y, ch, col in cells:
-        if y in free and all(free[y][max(0, x - 2) : x + 3]):
+        if y in free and x < len(free[y]) and all(free[y][max(0, x - 2) : x + 3]):
             c.ch[y][x], c.fg[y][x], c.bd[y][x] = ch, col, False
