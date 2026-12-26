@@ -6,10 +6,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + "/lib")
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["HOME"] = tempfile.mkdtemp(prefix="hub-ui-")
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
-import hub, sample, tray, ui
+import hub, sample, tray, ui, window
 from console import Console
-from draw import Canvas
+from draw import BG, Canvas
 
 qt = QApplication([])
 NOW = 1.7e9
@@ -152,11 +153,69 @@ def icon():
     ok("and the window shows it", [what for what, _ in asked] == ["look", "look"] and m.desk.window.isVisible(), asked)
 
 
+class Painter:
+    """A program that paints one picture itself."""
+
+    fps, quit, what, fast = 5, False, 1, 0
+
+    def __init__(self):
+        self.times = 0
+
+    def draw(self, c, now):
+        c.clear()
+        c.paint(2, 4, 10, 5, self.red, self.what, self.fast)
+        c.put(3, 5, "█", (0, 255, 0))
+        c.fill(8, 4, 2, 5, (0, 0, 255))
+
+    def red(self, q, w, h, now):
+        self.times += 1
+        q.fillRect(0, 0, w, h, QColor(255, 0, 0))
+
+
+def pictures():
+    """A smooth picture lies between the background and the letters, and is painted only when it has to be."""
+    c, p = Canvas(84, 24), Painter()
+    colour = lambda im, x, y, b: im.pixelColor(int((x + 0.5) * b.w), int((y + 0.5) * b.h)).getRgb()[:3]
+    see = lambda: [colour(window.picture(c, 1, 0).toImage(), x, 5, window.Brush(window.LETTERS)) for x in (1, 2, 3, 8, 12)]
+    p.draw(c, NOW)
+    red, blue = (255, 0, 0), (0, 0, 255)
+    ok("a picture lies under the letters and the plates", see() == [BG, red, (0, 255, 0), blue, BG], see())
+    kept = c.snap()
+    c.dim(0.5)
+    half = see()[1]
+    ok("it gets darker with the rest", 125 < half[0] < 140, half)
+    c.clear()
+    ok("and goes with it", see()[1] == BG)
+    c.restore(kept)
+    ok("and comes back", see()[1] == red)
+
+    p = Painter()
+    w = window.Window(tray.Model().desk, p)
+    w.timer.timeout.disconnect()  # the frames come from here
+    w.show()
+    wait(lambda: w.windowHandle().isExposed())
+    w.frame()
+    n = p.times
+    w.frame()
+    ok("the same picture is not painted again", p.times == n > 0, (n, p.times))
+    p.what = 2
+    w.frame()
+    ok("a changed one is", p.times == n + 1, (n, p.times))
+    p.fast = 50
+    w.app.front = True
+    w.frame()
+    ok("one that moves goes on without a frame", wait(lambda: p.times > n + 8), (n, p.times))
+    w.hide()
+    n = p.times
+    ok("and stands still when nobody sees it", not wait(lambda: p.times > n, 0.3), (n, p.times))
+
+
 if __name__ == "__main__":
     screens()
     monkey()
     console()
     icon()
+    pictures()
     print("не прошло: " + str(bad) if bad else "всё прошло")
     sys.stdout.flush()
     os._exit(bool(bad))

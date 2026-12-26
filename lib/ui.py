@@ -18,7 +18,7 @@ LETTERS = {
 }
 NAME = "PURPLE PALM"
 SHORT = {
-    "arch-update": "Обновление системы", "battery-workout": "Калибровка и тренировка батареи", "fan-pilot": "Управление вентилятором",
+    "arch-update": "Обновление системы", "battery-workout": "Калибровка и тренировка батареи", "fan-pilot": "Вентиляторы и температура",
     "palm-monitor": "Монитор системы", "purple-palm-hub": "Центр программ",
 }  # fmt: skip
 KIND = dict(fine=("●", GOOD), new=("▲", WARN), absent=("○", DIM), unfit=("○", MUTED), closed=("○", WARN), unknown=("●", DIM))
