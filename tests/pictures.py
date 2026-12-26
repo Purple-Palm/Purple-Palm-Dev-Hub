@@ -49,6 +49,7 @@ if __name__ == "__main__":
     size = [int(v) for v in sys.argv[2].split("x")] if len(sys.argv) > 2 else (120, 38)
     only = sys.argv[3:] if len(sys.argv) > 1 else ("style", "list", "work")
     now = time.mktime((2026, 12, 26, 14, 5, 0, 0, 0, 0))
+    os.makedirs(folder, exist_ok=True)
     todo = [("style", None), *sample.scenes(now)]
     for name, app in todo:
         if only and name not in only:
