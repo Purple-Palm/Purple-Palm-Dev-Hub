@@ -132,6 +132,12 @@ def blob(path):
     return hashlib.sha1(b"blob %d\0" % len(d) + d).hexdigest()
 
 
+def built(path):
+    """Was it compiled on this laptop? Then no commit has it."""
+    with open(path, "rb") as f:
+        return f.read(4) == b"\x7fELF"
+
+
 # ── a program ──
 class Program:
     """A program whose install.sh puts bin/* into /usr/local/bin and lib/* with uninstall.sh into /usr/local/lib/NAME."""
@@ -158,7 +164,7 @@ class Program:
     def files(self):
         n = self.here
         paths = f"{LOCAL}/bin/{n}", f"{LOCAL}/bin/{n}-app", *glob.glob(f"{LOCAL}/lib/{n}/*")
-        return {os.path.basename(p): blob(p) for p in paths if os.path.isfile(p)}
+        return {os.path.basename(p): blob(p) for p in paths if os.path.isfile(p) and not built(p)}
 
     def mark(self):
         return hashlib.sha1(repr(sorted(self.files().items())).encode()).hexdigest()
@@ -171,7 +177,7 @@ class Program:
         for c in self.git("rev-list", "--all", "--max-count=300", "--", *PARTS).stdout.split():
             tree = self.git("ls-tree", "-r", c, "bin", "lib", "uninstall.sh").stdout
             tree = {os.path.basename(path): meta.split()[2] for meta, path in (line.split("\t") for line in tree.splitlines())}
-            if self.here in tree and all(tree.get(n, b) == b for n, b in files.items()):  # what was built on the laptop is in no commit
+            if files and all(tree.get(n) == b for n, b in files.items()):
                 return c
         return ""
 
@@ -224,6 +230,16 @@ class Program:
             return 0
         return int(self.git("rev-list", "--count", f"{old}..{new}", "--", *PARTS).stdout or 0) or -1
 
+    def changes(self, old, new):
+        """What is new, in the words of NEWS.md: what `old` did not know yet, or the latest entry if there is nothing to compare."""
+        text = self.git("show", new + ":NEWS.md").stdout
+        if old and old != new:
+            before = set(self.git("show", old + ":NEWS.md").stdout.splitlines())
+        else:
+            before, text = set(), re.split(r"^## ", text, flags=re.M)[1:2]
+            text = text[0] if text else ""
+        return [s[2:].strip() for s in text.splitlines() if s.startswith("- ") and s not in before][:20]
+
     def checkout(self, commit):
         r = self.git("checkout", "--quiet", "--force", "--detach", commit)
         self.git("clean", "-fdxq")
@@ -251,7 +267,9 @@ class Program:
         if self.here:
             c = self.commit(known)
             d |= dict(commit=c, mark=self.mark() if c else "", news=self.news(c, t))
+            d["changes"] = self.changes(c if d["news"] else "", t)
         elif not d["trouble"]:
+            d["changes"] = self.changes("", t)
             with alone(self.name, wait=False, folder=CACHE) as free:
                 if free:
                     self.checkout(t)

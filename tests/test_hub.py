@@ -113,13 +113,15 @@ def main():
     r = hub("install", "fan-pilot")
     ok("an installation", r.returncode == 0 and os.path.exists(LOCAL + "/lib/fan-pilot/ui.py") and "последняя версия" in line("fan-pilot"), r.out)
 
-    put("fan-pilot", {"README.md": "more text\n"})
+    put("fan-pilot", {"README.md": "more text\n", "NEWS.md": "# Что нового\n\n## 24.12.2026\n- Второе.\n\n## 23.12.2026\n- Первое.\n"})
     hub("look")
     ok("a new README is no news", "последняя версия" in line("fan-pilot"), line("fan-pilot"))
+    ok("the last changes are known", state("fan-pilot")["changes"] == ["Второе."], state("fan-pilot"))
     put("fan-pilot", {"lib/ui.py": "x = 2\n"})
     put("fan-pilot", {"lib/ui.py": "x = 3\n", "lib/new.py": "y = 1\n"})
     r = hub("look")
     ok("new code is", "Fan Pilot: доступно обновление" in r.stdout and state("fan-pilot")["news"] == 2, state("fan-pilot"))
+    ok("with all that is new for this laptop", state("fan-pilot")["changes"] == ["Второе.", "Первое."], state("fan-pilot"))
     r = hub("update")
     ok("an update", r.returncode == 0 and open(LOCAL + "/lib/fan-pilot/ui.py").read() == "x = 3\n" and not state("fan-pilot")["news"], r.out)
 
