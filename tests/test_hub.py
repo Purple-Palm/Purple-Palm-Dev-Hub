@@ -17,6 +17,7 @@ install -Dm755 -t $L/bin bin/*
 install -Dm644 -t $L/lib/NAME lib/*.py
 install -m755 uninstall.sh $L/lib/NAME
 [[ ! -e fail ]] || exit 7
+[[ ! -e die ]] || kill $$
 echo "NAME установлен"
 """
 UNINSTALL = """#!/usr/bin/env bash
@@ -142,6 +143,11 @@ def main():
     with open(HOME + "/.local/state/purple-palm-hub/log.jsonl") as f:
         last = json.loads(f.readlines()[-1])
     ok("and noted", (last["what"], last["name"], last["code"]) == ("install", "fan-pilot", 7), last)
+    git("fan-pilot", "rm", "-q", "fail")
+    put("fan-pilot", {"die": ""})
+    git("fan-pilot", "tag", "-f", "stable")
+    r = hub("install", "fan-pilot")
+    ok("one that was killed counts as broken off", r.returncode == 130, f"{r.returncode} {r.out}")
 
     # a program that changes its name
     hub("install", "palm-monitor")

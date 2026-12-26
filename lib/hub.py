@@ -400,6 +400,11 @@ WHY = dict(
 )
 
 
+def ended(code):
+    """The exit code of a program's own script; one that was killed counts as broken off, like with Ctrl+C."""
+    return 130 if code < 0 else code
+
+
 def install(p):
     """Puts a program in or renews it; the exit code of its installer, 3 if it does not fit, 2 if it could not be had."""
     began = time.time()
@@ -414,7 +419,7 @@ def install(p):
             ok, why = p.suits()
             if ok or p is HUB and why == "packages":
                 stage(p, "install")
-                code = p.put()
+                code = ended(p.put())
             else:
                 print(why, file=sys.stderr)
                 code = 3
@@ -434,7 +439,7 @@ def remove(p, purge=False):
     began = time.time()
     stage(p, "remove")
     try:
-        code = p.drop(purge)
+        code = ended(p.drop(purge))
     except KeyboardInterrupt:
         code = 130
     if code == 0 and p is not HUB:
