@@ -1,37 +1,35 @@
 #!/usr/bin/env bash
-# Removes the programs of Purple Palm that you choose, each with its own uninstaller. Run it as your normal user, not as root.
-# The journals and the settings stay unless --purge is given.
+# Removes the hub. The programs it has installed stay and go on working; `purple-palm-hub remove all` takes them too.
+# The settings and the journal stay unless --purge is given.
 set -euo pipefail
-. "$(dirname "$(realpath "$0")")/lib/hub.sh"
 
-purge=() names=()
-for word; do
-    case $word in
-    -h | --help)
-        echo "uninstall.sh            спросить, что удалить; журналы и настройки останутся"
-        echo "uninstall.sh all        удалить всё"
-        echo "uninstall.sh ИМЯ ...    только названное: ${PROGRAMS[*]}"
-        echo "    --purge             вместе с журналами и настройками"
+APP=org.cactus.PurplePalmHub
+HUB=~/.local/share/purple-palm-hub
+SHARE=~/.local/share
+
+main() { # read as a whole before it starts: it removes its own installed copy
+    case ${1-} in
+    '' | --purge) ;;
+    *)
+        echo "uninstall.sh           удалить хаб, настройки и журнал оставить"
+        echo "uninstall.sh --purge   удалить хаб вместе с настройками и журналом"
+        [[ $1 == -h || $1 == --help ]]
         exit
         ;;
-    --purge) purge=(--purge) ;;
-    *) names+=("$word") ;;
     esac
-done
-((EUID)) || die "Запустите от своего пользователя, без sudo: пароль скрипт спросит сам."
+    [[ ${PURPLE_PALM_EVENTS-} ]] || busctl --user call $APP /app $APP quit &>/dev/null || true
+    [[ $(readlink ~/.local/bin/purple-palm-hub) != $HUB/* ]] || rm -f ~/.local/bin/purple-palm-hub
+    rm -rf $HUB $HUB.new $HUB.old ~/.cache/purple-palm-hub
+    rm -f $SHARE/applications/purple-palm-hub.desktop $SHARE/icons/hicolor/scalable/apps/purplepalmhub.svg \
+        ~/.config/autostart/purple-palm-hub.desktop
+    touch $SHARE/icons/hicolor 2>/dev/null || true
+    kbuildsycoca6 &>/dev/null || true
+    if [[ ${1-} == --purge ]]; then
+        rm -rf ~/.config/purple-palm-hub.json ~/.local/state/purple-palm-hub ~/.local/state/purple-palm-hub.json
+        echo "Purple Palm Dev Hub удалён вместе с настройками и журналом."
+    else
+        echo "Purple Palm Dev Hub удалён. Настройки и журнал сохранены: ~/.config/purple-palm-hub.json, ~/.local/state/purple-palm-hub."
+    fi
+}
 
-offer=()
-for name in "${PROGRAMS[@]}"; do
-    if installed "$name"; then offer+=("$name"); fi
-done
-((${#offer[@]})) || die "Ничего из набора не установлено."
-choose "Что удалить? Номера через пробел или all, Enter: ничего." q "${names[@]}"
-
-good=() bad=()
-for ((n = ${#chosen[@]} - 1; n >= 0; n--)); do
-    name=${chosen[n]}
-    echo
-    echo "── ${TITLE[$name]} ──"
-    if "/usr/local/lib/$name/uninstall.sh" "${purge[@]}"; then good+=("$name"); else bad+=("$name"); fi
-done
-finish "Удалены" "Не удалены"
+main "$@"

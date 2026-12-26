@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Purple Palm Dev Hub
+Comment=Installs, updates and removes the Purple Palm programs
+Comment[ru]=Установка, обновление и удаление программ Purple Palm
+Exec=@TOOL@
+Icon=purplepalmhub
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true
+StartupWMClass=purple-palm-hub
+Keywords=purple;palm;hub;fan;battery;update;monitor;хаб;обновление;программы;
+Actions=Icon;
+
+[Desktop Action Icon]
+Name=Only the tray icon
+Name[ru]=Только значок в трее
+Exec=@TOOL@ --tray
