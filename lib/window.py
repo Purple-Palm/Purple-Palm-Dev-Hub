@@ -310,7 +310,8 @@ class Window(QWidget):
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.frame)
-        self.letters(desk.remember().get("letters", LETTERS))
+        size = desk.remember().get("letters")
+        self.letters(size if isinstance(size, int) else LETTERS)
 
     # ── size ──
     def letters(self, n):
@@ -321,8 +322,8 @@ class Window(QWidget):
 
     def place(self):
         """The size and, where the desktop allows it, the place of the last time."""
-        old = self.desk.remember().get("window")
-        if not (old and self.restoreGeometry(QByteArray.fromBase64(old.encode()))):
+        old = self.desk.remember().get("window")  # an older version of the program may have kept something else under that name
+        if not (isinstance(old, str) and self.restoreGeometry(QByteArray.fromBase64(old.encode()))):
             b, room = Brush(self.size_), QGuiApplication.primaryScreen().availableGeometry()
             self.resize(
                 min(USUAL[0] * b.w + 2 * MARGIN, round(room.width() * 0.96)), min(USUAL[1] * b.h + 2 * MARGIN, round(room.height() * 0.94))
@@ -635,7 +636,7 @@ class Desk(QObject):
         self.command, self.stay = command, stay
         self.memory = os.path.expanduser(f"~/.local/state/{name}.json")
         self.window = None
-        self.said = 0  # the number of the last notification
+        self.said, self.wish = 0, ""  # the number of the last notification, and the key that shows what it is about
         q = QApplication.instance()
         q.setApplicationName(name)
         q.setApplicationDisplayName(title)
@@ -732,8 +733,10 @@ class Desk(QObject):
         QTimer.singleShot(50, QApplication.instance().quit)
 
     # ── around the window ──
-    def say(self, title, text, button=""):
-        """A silent notification in place of the one before; with a button a click on it opens the window."""
+    def say(self, title, text, button="", key=""):
+        """A silent notification in place of the one before; with a button a click on it opens the window, and then the program
+        gets `key` as if it had been pressed: the way to the screen the notification is about."""
+        self.wish = key
         number = QDBusArgument()
         number.add(self.said, QMetaType.Type.UInt.value)
         buttons = QDBusArgument()
@@ -759,6 +762,7 @@ class Desk(QObject):
                 os.environ["XDG_ACTIVATION_TOKEN"] = what
             else:
                 self.show()
+                self.window.key(self.wish)
 
     def autostart(self, on):
         """The icon right after login, on every desktop that follows the XDG rules."""
