@@ -186,9 +186,10 @@ def window():
     from console import Console
 
     global q, m, w, k  # Python must not take them apart: Qt minds the order
+    known = hub.settings() | dict(asked=True)
+    hub.settings = lambda **new: known  # nothing is written: whether reports may be sent is for the user to answer, not for the keys below
     q = QApplication([])
     m = tray.Model()
-    m.conf["asked"] = True  # whether reports may be sent is for the user to answer, not for the keys below
     w = m.desk.window = window.Window(m.desk, ui.App(m))
     w.resize(1000, 600)
     for key in "s", "esc", "j", "esc":
