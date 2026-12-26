@@ -18,13 +18,13 @@ LETTERS = {
 }
 NAME = "PURPLE PALM"
 SHORT = {
-    "arch-update": "Обновление системы", "battery-workout": "Калибровка и тренировка батареи", "fan-pilot": "Вентиляторы и температура",
+    "arch-update": "Обновление системы", "battery-workout": "Тренировка и состояние батареи", "fan-pilot": "Вентиляторы и температура",
     "palm-monitor": "Монитор системы", "purple-palm-hub": "Центр программ",
 }  # fmt: skip
 KIND = dict(fine=("●", GOOD), new=("▲", WARN), absent=("○", DIM), unfit=("○", MUTED), closed=("○", WARN), unknown=("●", DIM))
 AFTER = {  # what removing a program means for the laptop
     "arch-update": "Останутся сам arch-update и его значок в трее.",
-    "battery-workout": "Ограничение зарядки вернётся к настройкам прошивки.",
+    "battery-workout": "Циклы остановятся, батарея вернётся к обычному режиму.",
     "fan-pilot": "Вентилятором снова будет управлять прошивка.",
     "palm-monitor": "Мощностью процессора снова будет управлять система.",
     "purple-palm-hub": "Установленные программы продолжат работать без хаба.",

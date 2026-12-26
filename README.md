@@ -29,7 +29,7 @@ curl -fsSL https://raw.githubusercontent.com/Purple-Palm/Purple-Palm-Dev-Hub/dev
 | Программа | Назначение |
 |---|---|
 | [Arch Update](https://github.com/Purple-Palm/arch-update-cactus) | Обновление системы: ответы на вопросы pacman, проверка результата, журнал |
-| [Battery Workout](https://github.com/Purple-Palm/battery-workout) | Калибровка и тренировка батареи, график заряда, ограничение зарядки |
+| [Battery Workout](https://github.com/Purple-Palm/battery-workout) | Тренировочные циклы батареи, заряд и напряжение каждой ячейки, заключение о её состоянии |
 | [Fan Pilot](https://github.com/Purple-Palm/fan-pilot) | Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx |
 | Palm Monitor | Монитор системы: процессор, память, диски, сеть, процессы и профили скорости процессора |
 

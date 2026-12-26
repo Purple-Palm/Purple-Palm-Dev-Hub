@@ -363,7 +363,7 @@ class Hub(Program):
 HUB = Hub("purple-palm-hub", "Purple Palm Dev Hub", "Установка, обновление и удаление программ Purple Palm.", "Purple-Palm-Dev-Hub")
 PROGRAMS = [
     ArchUpdate("arch-update", "Arch Update", "Обновление системы: ответы на вопросы pacman, проверка результата, журнал.", "arch-update-cactus"),
-    Program("battery-workout", "Battery Workout", "Калибровка и тренировка батареи, график заряда, ограничение зарядки.", units=("battery-normal-mode",)),
+    Program("battery-workout", "Battery Workout", "Тренировочные циклы батареи, заряд и напряжение каждой ячейки, заключение о её состоянии.", units=("battery-normal-mode",)),
     Program("fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx."),
     Program("palm-monitor", "Palm Monitor", "Процессор, память, диски, сеть, процессы и профили скорости процессора.", "overdrive", older=("overdrive",)),
 ]
