@@ -17,7 +17,7 @@ jobs:
     container: archlinux:latest
     steps:
       - name: Packages
-        run: pacman -Syu --noconfirm --needed git python python-pyqt6 qt6-svg ttf-hack python-pyte shellcheck
+        run: pacman -Syu --noconfirm --needed git python python-pyqt6 qt6-svg ttf-hack python-pyte shellcheck nodejs
       - uses: actions/checkout@v7
       - name: Shell scripts
         run: shellcheck install.sh uninstall.sh tests/test_install.sh
@@ -25,7 +25,7 @@ jobs:
         run: |
           useradd -m tester
           chown -R tester: .
-          su tester -c 'python3 tests/test_ui.py && python3 tests/test_hub.py && tests/test_install.sh'
+          su tester -c 'for t in ui hub report laptop; do python3 tests/test_$t.py || exit; done; node --test relay/test.mjs && tests/test_install.sh'
 
   stable:
     needs: test

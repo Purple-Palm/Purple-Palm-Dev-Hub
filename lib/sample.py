@@ -59,7 +59,8 @@ class Model:
     checked, online, looking, size = 0, True, False, 15
 
     def __init__(self, now, here="arch-update battery-workout fan-pilot purple-palm-hub", new="fan-pilot", **more):
-        self.conf = dict(hub.USUAL)
+        self.conf = hub.USUAL | hub.PERMITS | dict(laptop=True, updates=True, asked=True)
+        self.page = PAGE
         self.checked = now - 300
         self.job, self.did = None, []
         self.programs = {}
@@ -86,7 +87,7 @@ class Model:
         return "\n".join(f"строка {i}" for i in range(60))
 
     def __getattr__(self, name):
-        if name in ("look", "open", "login", "work", "finish", "set", "letters", "closed"):
+        if name in ("look", "open", "login", "work", "finish", "set", "letters", "closed", "permit", "show_reports"):
             return lambda *a: self.did.append((name, *a))
         raise AttributeError(name)
 
@@ -100,6 +101,21 @@ def app(model):
     return a
 
 
+PAGE = """ID ноутбука: 3f9a0c21
+
+ДАННЫЕ НОУТБУКА
+Отправляются один раз и повторно после обновления BIOS.
+
+vendor: HP
+model: HP Laptop 15-bw0xx
+bios: F.52
+sensors:
+  hwmon2:
+    name: k10temp
+    temp1_input: 51500
+
+ОШИБКИ ПРОГРАММ
+За последние сутки ошибок не было."""
 OUTPUT = """Загрузка: Fan Pilot
 Проверка: Fan Pilot
 Установка: Fan Pilot
@@ -136,6 +152,13 @@ def scenes(now):
     a = app(Model(now))
     a.key("s")
     yield "settings", a
+    a = app(Model(now, new=""))
+    a.m.conf["asked"] = False
+    a.ask_reports()
+    yield "question", a
+    a = app(Model(now))
+    a.key("s"), a.key("down"), a.show_reports()
+    yield "reports", a
     a = app(Model(now))
     a.key("j")
     yield "journal", a
@@ -156,12 +179,13 @@ def window():
     """The real window with what is known about this laptop, painted without a screen, and a command in the console."""
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from PyQt6.QtWidgets import QApplication
-    import tray, window
+    import laptop, tray, window  # noqa: F401
     from console import Console
 
     global q, m, w, k  # Python must not take them apart: Qt minds the order
     q = QApplication([])
     m = tray.Model()
+    m.conf["asked"] = True  # whether reports may be sent is for the user to answer, not for the keys below
     w = m.desk.window = window.Window(m.desk, ui.App(m))
     w.resize(1000, 600)
     for key in "s", "esc", "j", "esc":

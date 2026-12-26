@@ -34,6 +34,7 @@ git -C "$G" checkout -qb dev && echo '# dev' >>"$G/lib/hub.py" && git -C "$G" co
 
 ok "an installation from the pipe" bash -c 'bash <install.sh'
 ok "the command is there" hub list
+ok "the question about the reports is still open" not grep -q '"asked": true' ~/.config/purple-palm-hub.json
 ok "so are the menu entry and the icon" test -s ~/.local/share/applications/purple-palm-hub.desktop -a -s ~/.local/share/icons/hicolor/scalable/apps/purplepalmhub.svg
 ok "the menu entry starts it" grep -q "^Exec=\"$HOME/.local/share/purple-palm-hub/purple-palm-hub\"$" ~/.local/share/applications/purple-palm-hub.desktop
 hub look >/dev/null 2>&1

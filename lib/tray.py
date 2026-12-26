@@ -1,17 +1,16 @@
-"""The process of the hub: the icon in the tray, the hourly look for updates, the notifications, and the window (ui.py) whenever it
-is wanted. What takes time is done by the hub's own command (hub.py) in a process of its own."""
+"""The process of the hub: the icon in the tray, the hourly look for updates and the reports, the notifications, and the window
+(ui.py) whenever it is wanted. What takes time is done by the hub's own command (hub.py) in a process of its own."""
 
 import os, sys, time
 from PyQt6.QtCore import QFileSystemWatcher, QObject, QProcess, Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication
-import hub, ui, window
+import hub, report, ui, window
 from console import Job
 from draw import ARCH, DIM, GOOD, RUN, WARN, WHITE, lerp
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TOOL = next(p for p in (HERE + "/purple-palm-hub", HERE + "/../bin/purple-palm-hub") if os.path.exists(p))
-OUTPUT = hub.STATE + "/output"
 DIGITS = {
     "0": ".##.#..##..##..##..##..#.##.", "1": "..#..##...#...#...#...#..###", "2": ".##.#..#...#..#..#..#...####",
     "3": "###....#...#.##....#...####.", "4": "#..##..##..#####...#...#...#", "5": "#####...#...###....#...####.",
@@ -57,8 +56,9 @@ class Model(QObject):
 
     def __init__(self):
         super().__init__()
-        self.conf = hub.settings()
         self.job, self.looking, self.state, self.log = None, False, {}, []
+        self.reported, self.page = 0, None  # when the reports were seen to, and what they hold, as a text
+        self.conf = hub.settings()
         self.desk = window.Desk(
             "purple-palm-hub", "Purple Palm Dev Hub", "org.cactus.PurplePalmHub", self.make, "purplepalmhub", TOOL, stay=self.conf["background"]
         )
@@ -84,6 +84,7 @@ class Model(QObject):
 
     # ── what is known ──
     def reload(self, *_):
+        self.conf = hub.settings() | report.allowed()
         d, self.log = hub.state(), hub.log()
         if d != self.state:
             self.state = d
@@ -124,17 +125,19 @@ class Model(QObject):
 
     # ── looking for updates ──
     def tick(self):
-        """Once a minute: the clock may have stood still while the laptop slept."""
+        """Once a minute: the clock may have stood still while the laptop slept, and the command may have changed a setting."""
+        self.reload()
         if self.conf["background"] and not self.job and time.time() - self.checked > 3600:
             self.look()
+        if time.time() - self.reported > 3600 and not (self.job and self.job.code is None):
+            self.report()
 
     def command(self, what, then):
-        """The hub's own command, in the background."""
+        """The hub's own command, in the background; `then` gets its exit code and what it printed."""
         p = QProcess(self)
-        p.setStandardOutputFile(QProcess.nullDevice())
         p.setStandardErrorFile(QProcess.nullDevice())
-        p.finished.connect(lambda code, *_: (p.deleteLater(), then(code)))
-        p.start(sys.executable, [TOOL, what])
+        p.finished.connect(lambda code, *_: (p.deleteLater(), then(code, bytes(p.readAllStandardOutput()).decode(errors="replace"))))
+        p.start(sys.executable, [TOOL, *what.split()])
 
     def check(self):
         """Chosen in the menu of the icon: the window shows what comes out."""
@@ -146,7 +149,7 @@ class Model(QObject):
             self.looking = True
             self.command("look", self.looked)
 
-    def looked(self, code):
+    def looked(self, code, _):
         self.looking = False
         self.reload()
         new = [p for p in hub.waiting(self.state) if not p.own and self.known(p).get("told") != self.known(p).get("target")]
@@ -162,7 +165,7 @@ class Model(QObject):
         if HERE == hub.HUB.home and hub.HUB in hub.waiting(self.state) and not self.desk.window and not self.job:
             self.command("renew", self.renewed)
 
-    def renewed(self, code):
+    def renewed(self, code, _):
         self.reload()
         if code == 10 and not self.desk.window and not self.job:
             self.restart()
@@ -191,14 +194,16 @@ class Model(QObject):
         os.remove(job.path)
         self.reload()
         self.dress()
-        os.makedirs(OUTPUT, mode=0o700, exist_ok=True)  # what was typed too early for the password stands in the output
+        os.makedirs(hub.OUTPUT, mode=0o700, exist_ok=True)  # what was typed too early for the password stands in the output
         text = job.console.text()
         for e in self.log:
             if e["t"] >= int(job.console.began):
-                with open(f"{OUTPUT}/{e['t']}-{e['name']}.log", "w") as f:
+                with open(hub.saved(e), "w") as f:
                     f.write(text)
-        for old in sorted(os.listdir(OUTPUT))[:-40]:
-            os.remove(f"{OUTPUT}/{old}")
+        for old in sorted(os.listdir(hub.OUTPUT))[:-40]:
+            os.remove(f"{hub.OUTPUT}/{old}")
+        if job.code:
+            self.report()
         w = self.desk.window
         if not (w and w.isVisible() and w.isActiveWindow()):
             names = ", ".join(p.title for p in job.names)
@@ -228,14 +233,39 @@ class Model(QObject):
 
     def output(self, e):
         try:
-            with open(f"{OUTPUT}/{e['t']}-{e['name']}.log") as f:
+            with open(hub.saved(e)) as f:
                 return f.read()
         except OSError:
             return e.get("why") or "Вывод этой операции не сохранён."
 
+    # ── reports ──
+    def report(self):
+        """Sends what is due, if anything may be sent: once an hour, after a failure, and as soon as it is allowed."""
+        self.reported = time.time()
+        if any(self.conf.get(k) for k in report.KINDS):
+            self.command("report --send", lambda *_: None)
+
+    def show_reports(self):
+        """Puts together what the reports hold; the window shows self.page as soon as it is there."""
+        self.page = None
+        self.command("report", lambda code, text: setattr(self, "page", text.strip() or "Не удалось составить отчёт."))
+
+    def permit(self, yes):
+        """The answer to the question whether reports may be sent."""
+        hub.settings(asked=True)
+        for name in hub.PERMITS:
+            report.allow(name, yes)
+        self.reload()
+        self.report()
+
     # ── settings ──
     def set(self, name, value):
-        self.conf = hub.settings(**{name: value})
+        if name in hub.PERMITS:
+            report.allow(name, value)
+            self.reload()
+            return self.report() if value else None
+        hub.settings(**{name: value})
+        self.reload()
         if name == "background":
             self.desk.stay = value
             self.desk.autostart(value)

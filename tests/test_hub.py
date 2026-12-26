@@ -6,7 +6,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp(prefix="hub-test-")
 HOME, LOCAL, HUBS = T + "/home", T + "/local", T + "/github"
 ENV = dict(
-    PATH=os.environ["PATH"], HOME=HOME, LANG="C.UTF-8", PURPLE_PALM_LOCAL=LOCAL, PURPLE_PALM_GITHUB=f"file://{HUBS}/",
+    PATH=f"{T}/bin:{os.environ['PATH']}", HOME=HOME, LANG="C.UTF-8", PURPLE_PALM_LOCAL=LOCAL, PURPLE_PALM_GITHUB=f"file://{HUBS}/",
     GIT_CONFIG_GLOBAL=T + "/gitconfig", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0",
 )  # fmt: skip
 INSTALL = """#!/usr/bin/env bash
@@ -24,6 +24,21 @@ UNINSTALL = """#!/usr/bin/env bash
 rm -r $PURPLE_PALM_LOCAL/lib/NAME $PURPLE_PALM_LOCAL/bin/NAME*
 echo "NAME удалён ${1-}"
 """
+# like the real one: a checkout in the home folder that follows `stable`, or `dev` if it is told to
+ARCH = {"install.sh": """#!/usr/bin/env bash
+B=~/.local/bin D=~/.local/share/arch-update-cactus S=~/.local/state/arch-update-auto
+[[ ${1-} != --uninstall ]] || exec rm $B/arch-update-launcher $B/arch-update-cactus-sync
+cp "$S/settings.json" "$S/before.json"
+[[ -e $D ]] || git clone -q "${PURPLE_PALM_GITHUB}arch-update-cactus" $D
+if [[ $ARCH_UPDATE_CHANNEL == dev ]]; then echo dev >$S/channel; else rm -f $S/channel; fi
+install -Dm755 -t $B "$(dirname "$0")"/bin/*
+$B/arch-update-cactus-sync || [[ $? == 10 ]]
+""", "bin/arch-update-cactus-sync": """#!/usr/bin/env bash
+cd ~/.local/share/arch-update-cactus || exit
+git fetch -q --force origin dev:refs/new/dev refs/tags/stable:refs/new/stable
+git reset -q --hard "refs/new/$(cat ~/.local/state/arch-update-auto/channel 2>/dev/null || echo stable)"
+exit 10
+""", "bin/arch-update-launcher": "#!/bin/sh\n"}  # fmt: skip
 CHECK = "import sys\nif sys.argv[1:] == ['check'] and %d: sys.exit('Нужен другой ноутбук.')\nprint('подходит')\n"
 bad = 0
 
@@ -80,6 +95,8 @@ def line(name):
 
 def main():
     os.makedirs(HOME)
+    os.makedirs(T + "/bin")
+    os.symlink("/bin/true", T + "/bin/pacman")
     program("fan-pilot", "fan-pilot")
     program("battery-workout", "battery-workout", unfit=1)
     program("overdrive", "overdrive")
@@ -159,6 +176,39 @@ def main():
     ok("the new one is an update", "доступно обновление" in line("palm-monitor"), line("palm-monitor"))
     hub("update")
     ok("and takes its place", os.path.exists(LOCAL + "/lib/palm-monitor") and not os.path.exists(LOCAL + "/lib/overdrive") and "последняя версия" in line("palm-monitor"), line("palm-monitor"))
+
+    # Arch Update, which goes along its branch by itself
+    arch = HOME + "/.local/share/arch-update-cactus"
+    head = lambda: sh("git", "rev-parse", "HEAD", cwd=arch).stdout.strip()
+    branch = lambda name: git("arch-update-cactus", "rev-parse", name)
+    put("arch-update-cactus", ARCH)
+    git("arch-update-cactus", "tag", "stable")
+    git("arch-update-cactus", "checkout", "-qb", "dev")
+    put("arch-update-cactus", {"lib/ui.py": "x = 2\n"})
+    git("arch-update-cactus", "checkout", "-q", "main")
+    hub("set", "updates", "yes")
+    r = hub("install", "arch-update")
+    ok("Arch Update is installed", r.returncode == 0 and head() == branch("stable") and "последняя версия" in line("arch-update"), r.out)
+    with open(HOME + "/.local/state/arch-update-auto/before.json") as f:
+        d = json.load(f)
+    ok("and knows already whether it may report", d["reports"] is True and len(d["report_id"]) == 8, d)
+    hub("set", "early", "yes")
+    hub("look")
+    ok("its early version is offered", state("arch-update")["news"] == 1, state("arch-update"))
+    r = hub("install", "arch-update")
+    ok("and installed", r.returncode == 0 and head() == branch("dev") and "последняя версия" in line("arch-update"), r.out)
+    git("arch-update-cactus", "checkout", "-q", "dev")
+    put("arch-update-cactus", {"lib/ui.py": "x = 3\n"})
+    hub("look")
+    r = hub("install", "arch-update")
+    ok("so is the next one", r.returncode == 0 and head() == branch("dev") and "последняя версия" in line("arch-update"), r.out)
+    hub("set", "early", "no")
+    hub("look")
+    ok("the way back is offered too", "доступно обновление" in line("arch-update"), state("arch-update"))
+    r = hub("install", "arch-update")
+    ok("and works", r.returncode == 0 and head() == branch("stable") and "последняя версия" in line("arch-update"), r.out)
+    r = hub("remove", "arch-update", "--purge")
+    ok("it is removed with everything", r.returncode == 0 and not os.path.exists(arch) and "не установлена" in line("arch-update"), r.out)
 
     r = hub("remove", "fan-pilot", "--purge")
     ok("a removal", r.returncode == 0 and "удалён --purge" in r.out and "не установлена" in line("fan-pilot"), r.out)

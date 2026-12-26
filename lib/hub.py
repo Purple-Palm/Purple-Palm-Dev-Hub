@@ -8,12 +8,15 @@ one that was.
 state.json    {"checked": when, "online": is GitHub in reach, "programs": {name: {"commit", "mark", "when", "target", "date", "news", "fits", "why", "trouble"}}}
               commit: what is installed; mark: how its files looked then; target: what it should be; news: changes in between
 log.jsonl     one line for everything that was done: {"t", "what", "name", "commit", "code", "secs"}
+output/       what was printed meanwhile, if it was done in the window
+reports/      see report.py
 """
 
 import concurrent.futures, contextlib, fcntl, glob, hashlib, json, os, re, shutil, subprocess, sys, time
 
 HOME = os.path.expanduser("~")
 CACHE, STATE = HOME + "/.cache/purple-palm-hub", HOME + "/.local/state/purple-palm-hub"
+OUTPUT = STATE + "/output"
 CONF = HOME + "/.config/purple-palm-hub.json"
 LOCAL = os.environ.get("PURPLE_PALM_LOCAL", "/usr/local")  # both only for the tests
 GITHUB = os.environ.get("PURPLE_PALM_GITHUB", "https://github.com/Purple-Palm/")
@@ -49,11 +52,13 @@ def write(path, d):
 
 
 USUAL = dict(background=True, notify=True, motion=True, early=False)
+PERMITS = dict(laptop=False, errors=False, daily=False, updates=None)  # what may be reported (report.py)
 
 
 def settings(**new):
-    """background: look for news every hour; notify: tell about them; motion: a moving sky; early: versions from `dev`."""
-    d = USUAL | read(CONF, {})
+    """background: look for news every hour; notify: tell about them; motion: a moving sky; early: versions from `dev`. Of the PERMITS
+    `updates` is only what was answered: whether Arch Update reports is written in its own settings. asked: has there been a question?"""
+    d = USUAL | PERMITS | dict(asked=False) | read(CONF, {})
     if new:
         d |= new
         write(CONF, d)
@@ -105,6 +110,11 @@ def note(**d):
         f.write(json.dumps({"t": round(time.time()), **d}, ensure_ascii=False) + "\n")
 
 
+def saved(e):
+    """Where the output of an entry of the log is kept."""
+    return f"{OUTPUT}/{e['t']}-{e['name']}.log"
+
+
 def run(*a, cwd=None, timeout=60):
     """A quiet command; one that takes too long counts as failed."""
     try:
@@ -128,9 +138,10 @@ class Program:
 
     own = False  # does it keep itself up to date?
 
-    def __init__(self, name, title, what, repo="", older=()):
+    def __init__(self, name, title, what, repo="", older=(), units=()):
         self.name, self.title, self.what = name, title, what
         self.repo, self.names = repo or name, (name, *older)
+        self.units = units  # its services besides the one that is called like the program
         self.copy = f"{CACHE}/{name}"
 
     # ── what is installed ──
@@ -256,15 +267,21 @@ class Program:
 
 
 class ArchUpdate(Program):
-    """Lives in the home folder and follows its own `stable` every hour, so the hub only starts what it brings along."""
+    """Lives in the home folder and follows its own `stable` every hour, or `dev`, so the hub only starts what it brings along."""
 
     own = True
     home = HOME + "/.local/share/arch-update-cactus"
+    channel = HOME + "/.local/state/arch-update-auto/channel"
     window = [HOME + "/.local/bin/arch-update-launcher"]
 
     @property
     def here(self):
         return self.name if os.path.isdir(self.home + "/.git") and os.path.exists(self.window[0]) else ""
+
+    @property
+    def early(self):
+        """Does it follow `dev`?"""
+        return os.path.exists(self.channel)
 
     def mark(self):
         return "own"
@@ -272,17 +289,26 @@ class ArchUpdate(Program):
     def commit(self, known):
         return run("git", "rev-parse", "HEAD", cwd=self.home).stdout.strip()
 
-    def target(self, early=False):
-        return super().target()
+    def news(self, old, new):
+        """The way back from `dev` has to be walked, even if there is nothing newer at its end."""
+        return -1 if self.early and not settings()["early"] else super().news(old, new)
 
     def suits(self):
         return (True, "") if shutil.which("pacman") else (False, "Требуется Arch Linux.")
 
     def put(self):
+        """Its installer brings it here and moves it from one branch to the other; along a branch it goes by itself."""
+        early = settings()["early"] and self.sha("HEAD") == self.sha("origin/dev")
+        if self.here and self.early == early:
+            code = subprocess.call([HOME + "/.local/bin/arch-update-cactus-sync"])
+            return 0 if code == 10 else code
+        if self.early and not early and self.sha("origin/dev"):
+            self.checkout("origin/dev")  # the installer that knows the way back
         if not self.here:
-            return super().put()
-        code = subprocess.call([HOME + "/.local/bin/arch-update-cactus-sync"])
-        return 0 if code == 10 else code
+            import report
+
+            report.introduce()
+        return subprocess.call(["bash", "./install.sh"], cwd=self.copy, env=os.environ | {"ARCH_UPDATE_CHANNEL": "dev" if early else "stable"})
 
     def drop(self, purge):
         code = subprocess.call(["bash", self.home + "/install.sh", "--uninstall"])
@@ -337,7 +363,7 @@ class Hub(Program):
 HUB = Hub("purple-palm-hub", "Purple Palm Dev Hub", "Установка, обновление и удаление программ Purple Palm.", "Purple-Palm-Dev-Hub")
 PROGRAMS = [
     ArchUpdate("arch-update", "Arch Update", "Обновление системы: ответы на вопросы pacman, проверка результата, журнал.", "arch-update-cactus"),
-    Program("battery-workout", "Battery Workout", "Калибровка и тренировка батареи, график заряда, ограничение зарядки."),
+    Program("battery-workout", "Battery Workout", "Калибровка и тренировка батареи, график заряда, ограничение зарядки.", units=("battery-normal-mode",)),
     Program("fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx."),
     Program("palm-monitor", "Palm Monitor", "Процессор, память, диски, сеть, процессы и профили скорости процессора.", "overdrive", older=("overdrive",)),
 ]
@@ -430,6 +456,9 @@ def install(p):
         code = 130
     if code == 0:
         learn(p.name, commit=p.commit({}) if p.own and p is not HUB else commit, mark=p.mark(), when=began, news=0, target=commit, trouble="")
+        import report
+
+        report.tables()
     note(what="install", name=p.name, commit=commit, code=code, secs=round(time.time() - began))
     stage(p, "done" if code == 0 else "failed")
     return code
@@ -493,7 +522,8 @@ purple-palm-hub login                    войти в GitHub (для закры
 purple-palm-hub remove ИМЯ [--purge]     удалить программу, с --purge вместе с настройками и журналами
 purple-palm-hub remove all [--purge]     удалить все программы и хаб
 purple-palm-hub set НАСТРОЙКА yes|no     изменить настройку
-Имена: """ + ", ".join(ALL) + "\nНастройки: " + ", ".join(USUAL)
+purple-palm-hub report                   показать, какие данные отправляются разработчику
+Имена: """ + ", ".join(ALL) + "\nНастройки: " + ", ".join(USUAL | PERMITS)
 
 
 def main(a):
@@ -511,8 +541,21 @@ def main(a):
         return 0 if d["online"] else print(WHY["offline"], file=sys.stderr) or 1
     if what == "login":
         return login()
-    if what == "set" and len(names) == 2 and names[0] in USUAL and names[1] in ("yes", "no"):
-        settings(**{names[0]: names[1] == "yes"})
+    if what == "set" and len(names) == 2 and names[0] in USUAL | PERMITS and names[1] in ("yes", "no"):
+        if names[0] in PERMITS:
+            import report
+
+            report.allow(names[0], names[1] == "yes")
+            settings(asked=True)
+        else:
+            settings(**{names[0]: names[1] == "yes"})
+        return 0
+    if what == "report":
+        import report
+
+        if names != ["--send"]:
+            return print(report.preview()) or 0
+        report.work()
         return 0
     if what == "renew":
         with alone("work", wait=False) as free:

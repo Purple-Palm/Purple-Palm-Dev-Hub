@@ -62,6 +62,33 @@ def screens():
     a.key("esc")
     ok("Esc leads back", a.screen == "list")
 
+    fresh = lambda name: dict(sample.scenes(NOW))[name]
+    a = scene["question"]
+    ok("at first there is a question about the reports", a.choice == 0 and "Не отправлять" in seen(a)[0] and "Показать содержимое отчётов" in seen(a, 84, 24)[0])
+    a.key("esc")
+    ok("Esc means no", a.m.did == [("permit", False)] and not a.ask, a.m.did)
+    a = fresh("question")
+    a.key("choice 1")
+    ok("the second answer is yes", a.m.did == [("permit", True)], a.m.did)
+    a = fresh("question")
+    a.key("choice 2")
+    ok("the third shows what is in them", a.m.did == [("show_reports",)] and a.screen == "reports" and "k10temp" in seen(a)[0], a.m.did)
+    a.key("esc")
+    ok("and then the question is still there", a.screen == "list" and a.ask and a.ask[0] == "Отчёты разработчику", a.screen)
+    a = scene["settings"]
+    lines = [line[1] for _, lines in a.settings for line in lines]
+    ok("every setting fits in the smallest window", not [s for s in lines if s not in seen(a, 84, 24)[0]] and "Обновления системы" in lines, seen(a, 84, 24)[0])
+    a.key("flip 5")
+    ok("a kind of report is switched there", a.m.did == [("set", "laptop", False)], a.m.did)
+    a = sample.app(sample.Model(NOW, here="fan-pilot"))
+    a.key("s")
+    ok("those of Arch Update only if it is installed", "Обновления системы" not in seen(a)[0])
+    a.key("up")
+    a.key("enter")
+    ok("the last line shows the reports", a.m.did == [("show_reports",)] and a.screen == "reports", a.m.did)
+    a.key("esc")
+    ok("and leads back to the settings", a.screen == "settings" and not a.ask, a.screen)
+
     a = scene["remove"]
     ok("nothing is chosen in a hurry: the first answer is to cancel", a.choice == 0 and a.ask[2][0][1] is None)
     a.key("enter")
@@ -147,10 +174,29 @@ def icon():
     m.look()
     hub.learn("fan-pilot", target="new")
     m.reload()  # the command writes down what it found before it ends
-    asked[0][1](0)
+    asked[0][1](0, "")
     ok("after a look for updates another one can be asked for", entry().isEnabled() and not m.looking)
     entry().trigger()
     ok("and the window shows it", [what for what, _ in asked] == ["look", "look"] and m.desk.window.isVisible(), asked)
+
+
+def reports():
+    """What becomes of an answer, with the settings of a real file."""
+    m, asked = tray.Model(), []
+    m.command = lambda what, then: asked.append(what)
+    m.tick()
+    ok("nothing is reported before there is an answer", not [a for a in asked if a.startswith("report")] and not m.conf["asked"], asked)
+    m.permit(False)
+    ok("nor after a no", not [a for a in asked if a.startswith("report")] and m.conf["asked"] and hub.settings()["laptop"] is False, asked)
+    m.set("errors", True)
+    ok("one kind can be allowed later", asked[-1] == "report --send" and [k for k in hub.PERMITS if m.conf[k]] == ["errors"], (asked, m.conf))
+    m.permit(True)
+    ok("a yes is for every kind", all(hub.settings()[k] is True for k in hub.PERMITS) and asked[-1] == "report --send", hub.settings())
+    m.reported = 0
+    n = len(asked)
+    m.tick()
+    m.tick()
+    ok("then it is done once an hour", asked[n:].count("report --send") == 1, asked[n:])
 
 
 class Painter:
@@ -215,6 +261,7 @@ if __name__ == "__main__":
     monkey()
     console()
     icon()
+    reports()
     pictures()
     print("не прошло: " + str(bad) if bad else "всё прошло")
     sys.stdout.flush()
