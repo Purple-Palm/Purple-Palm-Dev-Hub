@@ -114,7 +114,7 @@ class Model(QObject):
         m = self.desk.menu
         m.clear()
         m.addAction("Открыть", self.desk.show)
-        m.addAction("Проверить обновления", self.look).setEnabled(not self.looking and not self.job)
+        m.addAction("Проверить обновления", self.check).setEnabled(not self.job)
         m.addSeparator()
         for p in hub.PROGRAMS:
             if p.here:
@@ -135,6 +135,11 @@ class Model(QObject):
         p.setStandardErrorFile(QProcess.nullDevice())
         p.finished.connect(lambda code, *_: (p.deleteLater(), then(code)))
         p.start(sys.executable, [TOOL, what])
+
+    def check(self):
+        """Chosen in the menu of the icon: the window shows what comes out."""
+        self.look()
+        self.desk.show()
 
     def look(self):
         if not self.looking:

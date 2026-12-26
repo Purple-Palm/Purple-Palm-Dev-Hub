@@ -7,7 +7,7 @@ sys.path.insert(0, ROOT + "/lib")
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["HOME"] = tempfile.mkdtemp(prefix="hub-ui-")
 from PyQt6.QtWidgets import QApplication
-import sample, ui
+import hub, sample, tray, ui
 from console import Console
 from draw import Canvas
 
@@ -138,10 +138,25 @@ def console():
     ok("Ctrl+C ends it", wait(lambda: k.code is not None) and k.code == -2, k.code)
 
 
+def icon():
+    """The menu of the icon in the tray."""
+    m, asked = tray.Model(), []
+    m.command = lambda what, then: asked.append((what, then))
+    entry = lambda: next(a for a in m.desk.menu.actions() if a.text() == "Проверить обновления")
+    m.look()
+    hub.learn("fan-pilot", target="new")
+    m.reload()  # the command writes down what it found before it ends
+    asked[0][1](0)
+    ok("after a look for updates another one can be asked for", entry().isEnabled() and not m.looking)
+    entry().trigger()
+    ok("and the window shows it", [what for what, _ in asked] == ["look", "look"] and m.desk.window.isVisible(), asked)
+
+
 if __name__ == "__main__":
     screens()
     monkey()
     console()
+    icon()
     print("не прошло: " + str(bad) if bad else "всё прошло")
     sys.stdout.flush()
     os._exit(bool(bad))
