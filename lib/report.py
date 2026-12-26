@@ -15,7 +15,7 @@ reports go to a small server (relay/ in the repository) that files them in a pri
     sent/         the last ones that went out; refused/ those the server did not want
 """
 
-import base64, contextlib, functools, glob, hashlib, io, json, os, platform, pwd, re, secrets, socket, subprocess, tarfile, time
+import base64, contextlib, functools, glob, hashlib, io, json, os, platform, pwd, re, secrets, shutil, socket, subprocess, tarfile, time
 import urllib.error, urllib.request
 import hub
 
@@ -61,9 +61,10 @@ def allow(kind, yes):
 
 def introduce():
     """Before Arch Update is installed: it learns the ID of this laptop and what the user has already said, and does not ask again."""
-    said = hub.settings()["updates"]
-    if said is not None and "reports" not in hub.read(THEIRS, {}):
-        hub.write(THEIRS, hub.read(THEIRS, {}) | {"report_id": machine(), "reports": said, "reports_decided": time.strftime("%Y-%m-%d")})
+    said, theirs = hub.settings()["updates"], hub.read(THEIRS, {})
+    if said is not None and "reports" not in theirs:
+        mine = {"report_id": machine()} if said else {}
+        hub.write(THEIRS, theirs | mine | {"reports": said, "reports_decided": time.strftime("%Y-%m-%d")})
 
 
 # ── files ──
@@ -302,15 +303,13 @@ TABLES = "DSDT", "SSDT*", "ECDT", "dynamic/SSDT*"
 def tables():
     """Only root may read them, so this comes right after an installation, while sudo still remembers the password."""
     key = which(device())
-    if not allowed()["laptop"] or state().get("tables") == key:
+    root = lambda *a: subprocess.run(["sudo", "-n", *a], stdin=subprocess.DEVNULL, capture_output=True)
+    if not allowed()["laptop"] or state().get("tables") == key or not shutil.which("sudo") or root("true").returncode:
         return
     print("Чтение таблиц ACPI для отчёта о ноутбуке", flush=True)
     folder, found = f"{SYS}/firmware/acpi/tables", {}
     for path in sorted(p for t in TABLES for p in glob.glob(f"{folder}/{t}")):
-        r = subprocess.run(["sudo", "-n", "cat", path], stdin=subprocess.DEVNULL, capture_output=True)
-        if r.returncode:
-            return
-        found[os.path.relpath(path, folder)] = r.stdout
+        found[os.path.relpath(path, folder)] = root("cat", path).stdout
     if found:
         packed = io.BytesIO()
         with tarfile.open(fileobj=packed, mode="w:gz") as f:

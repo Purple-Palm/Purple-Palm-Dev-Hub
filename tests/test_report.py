@@ -198,6 +198,12 @@ def main():
     with open(ARCH) as f:
         d = json.load(f)
     ok("Arch Update learns the ID and the answer", (d["report_id"], d["reports"]) == (mine, True), d)
+    os.remove(ARCH)
+    report.allow("updates", False)
+    report.introduce()
+    with open(ARCH) as f:
+        d = json.load(f)
+    ok("after a no only the answer", d["reports"] is False and "report_id" not in d, d)
     put(ARCH, json.dumps(dict(report_id="12345678", reports=False)))
     report.introduce()
     ok("but its own answer stays", json.load(open(ARCH)) == dict(report_id="12345678", reports=False))
