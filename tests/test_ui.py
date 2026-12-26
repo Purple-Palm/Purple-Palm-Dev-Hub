@@ -1,11 +1,12 @@
 """The screens over a pretended laptop, and the console with a real terminal: python3 tests/test_ui.py"""
 
-import os, random, sys, tempfile, time
+import os, random, socket, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT + "/lib")
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["HOME"] = tempfile.mkdtemp(prefix="hub-ui-")
+from PyQt6.QtDBus import QDBusConnection
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
 import hub, sample, tray, ui, window
@@ -256,6 +257,59 @@ def pictures():
     ok("and stands still when nobody sees it", not wait(lambda: p.times > n, 0.3), (n, p.times))
 
 
+class Tray(window.Desk):
+    """A desktop with a tray."""
+
+    tray = True
+
+
+def around():
+    """The window on screens of any scale, closed while something is done in it, and where there is no desktop at all."""
+    p = Painter()
+    d = Tray("test", "Test", "org.cactus.Test", lambda: p, "", "true")
+    d.show()
+    w, small = d.window, []
+    for k in 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5:
+        for size in 10, 15, 21, 30:
+            w.devicePixelRatioF = lambda: k
+            w.letters(size)
+            w.resize(w.minimumSize())
+            w.fit()
+            if (w.canvas.w, w.canvas.h) != window.SMALLEST:
+                small.append((k, size, w.canvas.w, w.canvas.h))
+    ok("the smallest window has 84×24 cells on every screen", not small, small)
+
+    del w.devicePixelRatioF
+    w.letters(15)
+    w.width, w.height = (lambda: 683), (lambda: 740)
+    w.fit()
+    ok("in a tile half a screen wide the letters get smaller", w.canvas.w >= 84 and w.brush.w == 7 and w.size_ == 15, (w.canvas.w, w.brush.w))
+    del w.width, w.height
+
+    p.closing = lambda: True
+    w.close()
+    ok("while something is done it only hides", d.window is w and not w.isVisible())
+    p.closing = lambda: False
+    p.quit = True
+    d.wake()
+    ok("a hidden window goes when the program ends", wait(lambda: d.window is None))
+    bus, window.bus = window.bus, QDBusConnection("nowhere")
+    ok("without a session bus the window still opens", d.first())
+    window.bus = bus
+
+    old = {k: os.environ.pop(k, None) for k in ("QT_QPA_PLATFORM", "WAYLAND_DISPLAY", "DISPLAY", "XDG_RUNTIME_DIR")}
+    nothing = window.screen()
+    os.environ |= dict(DISPLAY=":7707", WAYLAND_DISPLAY="wayland-7", XDG_RUNTIME_DIR=os.environ["HOME"])
+    ok("no screen, or only the name of one", not nothing and not window.screen())
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(os.environ["HOME"] + "/wayland-7")
+    s.listen()
+    ok("a screen", window.screen())
+    for k, v in old.items():
+        os.environ.pop(k, None)
+        os.environ |= {k: v} if v else {}
+
+
 if __name__ == "__main__":
     screens()
     monkey()
@@ -263,6 +317,7 @@ if __name__ == "__main__":
     icon()
     reports()
     pictures()
+    around()
     print("не прошло: " + str(bad) if bad else "всё прошло")
     sys.stdout.flush()
     os._exit(bool(bad))

@@ -282,6 +282,8 @@ class Model(QObject):
 
 
 def main():
+    if not window.screen():
+        sys.exit("Окно открывается только в графическом сеансе. Команды для терминала: purple-palm-hub help")
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
     m = Model()
