@@ -91,7 +91,7 @@ class Model:
         return "\n".join(f"строка {i}" for i in range(60))
 
     def __getattr__(self, name):
-        if name in ("look", "open", "login", "work", "finish", "set", "letters", "closed", "permit", "show_reports"):
+        if name in ("look", "open", "login", "invite", "work", "finish", "set", "letters", "closed", "permit", "show_reports"):
             return lambda *a: self.did.append((name, *a))
         raise AttributeError(name)
 
@@ -132,6 +132,15 @@ OUTPUT = """Загрузка: Fan Pilot
 Служба fan-pilot запущена.""".splitlines()
 
 
+SIGN_IN = """Код для входа: WDJB-MJHT
+
+1. Откройте страницу https://github.com/login/device
+2. Войдите в свою учётную запись GitHub.
+3. Введите код и подтвердите доступ.
+
+Ожидание подтверждения.""".splitlines()
+
+
 def scenes(now):
     """(name, what is on the screen): every screen in every state worth looking at."""
     fan = hub.ALL["fan-pilot"]
@@ -153,6 +162,11 @@ def scenes(now):
         events = [dict(name="fan-pilot", stage=s) for s in ("download", "check", "install")] + ([dict(name="fan-pilot", stage=stage)] if code is not None else [])
         m.job = Job("Обновление", [fan], events, console)
         yield name, app(m)
+    m = Model(now)
+    console = Screen(SIGN_IN)
+    console.began = now - 9
+    m.job = Job("Вход в GitHub", [], [dict(name="", stage="code", code="WDJB-MJHT")], console)
+    yield "login", app(m)
     a = app(Model(now))
     a.key("s")
     yield "settings", a

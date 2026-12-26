@@ -261,6 +261,29 @@ def main():
     ok("nothing is installed without it", r.returncode == 2 and "Нет связи" in r.out, r.out)
     ok("help", hub("help").returncode == 0 and hub("nonsense").returncode == 1)
 
+    # the sign-in: gh must not get a terminal, or it would ask questions
+    def gh(*lines):
+        with open(T + "/bin/gh", "w") as f:
+            f.write("\n".join(["#!/bin/sh", f'echo "$@" >>{T}/gh.log', "[ ! -t 0 ] && [ ! -t 1 ] || exit 9", *lines]) + "\n")
+        os.chmod(T + "/bin/gh", 0o755)
+
+    gh('[ "$2" != login ] || echo "! First copy your one-time code: WDJB-MJHT" >&2')
+    events = T + "/events"
+    r = hub("login", PURPLE_PALM_EVENTS=events)
+    with open(events) as f:
+        d = json.loads(f.readline())
+    ok("the code for GitHub in our words", r.returncode == 0 and "Код для входа: WDJB-MJHT\n" in r.stdout and "https://github.com/login/device" in r.stdout and "First" not in r.out, r.out)
+    ok("the window gets it", (d["stage"], d["code"]) == ("code", "WDJB-MJHT"), d)
+    with open(T + "/gh.log") as f:
+        said = f.read().splitlines()
+    ok("then git knows who is there", said[-1] == "auth setup-git --hostname github.com", said)
+    gh('echo "failed to authenticate via web browser: authentication timed out" >&2', "exit 1")
+    r = hub("login")
+    ok("a code that is too old", r.returncode == 1 and "Срок действия кода истёк" in r.stderr, r.out)
+    gh("echo something else >&2", "exit 4")
+    r = hub("login")
+    ok("any other trouble in the words of gh", r.returncode == 4 and "something else" in r.stderr, r.out)
+
 
 if __name__ == "__main__":
     began = time.time()

@@ -107,6 +107,11 @@ def screens():
     a.rows[a.at].here = "overdrive"
     page, keys = seen(a, 84, 24)
     ok("also for an installed program, whose old name is told", "do login" in keys and "do open" in keys and "do remove" in keys and "Overdrive" in page, page)
+    a = scene["login"]
+    page, keys = seen(a)
+    ok("the code for GitHub is ready to be pasted", a.m.did == [("invite", "WDJB-MJHT")] and "ВХОД В GITHUB ─" in page and "Код скопирован" in page, (a.m.did, page))
+    seen(a), a.key("enter")
+    ok("Enter opens the page once more", a.m.did == [("invite", "WDJB-MJHT")] * 2 and "enter#hint" in keys, a.m.did)
     a = scene["work"]
     a.key("q")
     ok("while something is done the keys belong to it", a.m.job.console.typed == ["q"] and not a.quit)
@@ -166,6 +171,8 @@ def console():
     ok("a program can take the whole terminal", wait(lambda: "page" in k.text()) and k.full and "one" not in k.text(), k.text())
     k.key("enter")
     ok("and gives it back", wait(lambda: k.code is not None) and not k.full and k.text() == "one\ntwo\n", k.text())
+    k = Console(["printf", r"one\n\e7two\e8\e[Kthree\e8\e[Kfour"], 60, 12)
+    ok("the kept place of the cursor can be used twice", wait(lambda: k.code is not None) and k.text() == "one\nfour\n", k.text())
     k = Console(["sleep", "50"], 60, 12)
     wait(lambda: False, 0.3)
     k.stop()

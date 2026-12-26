@@ -24,6 +24,7 @@ GITHUB = os.environ.get("PURPLE_PALM_GITHUB", "https://github.com/Purple-Palm/")
 REFS = [f"+refs/{a}*:refs/{b}*" for a, b in (("heads/main", "remotes/origin/main"), ("heads/dev", "remotes/origin/dev"), ("tags/stable", "tags/stable"))]
 PARTS = "bin", "lib", "share", "install.sh", "uninstall.sh"  # a change anywhere else is no news for the laptop
 QUIET = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -oBatchMode=yes -oConnectTimeout=10", LC_ALL="C.UTF-8")
+DEVICE = "https://github.com/login/device"  # where the one-time code of a sign-in belongs
 CLOSED = re.compile("could not read Username|[Rr]epository not found|Authentication failed|Permission denied|error: 40[134]|Host key")
 
 
@@ -462,14 +463,23 @@ def glance(early):
     return dict(trouble="", target=t, date=date, commit=c, mark=HUB.mark(), news=HUB.news(c, t))
 
 
+def tell(**d):
+    """Something for the window that has started this command."""
+    if "PURPLE_PALM_EVENTS" in os.environ:
+        with open(os.environ["PURPLE_PALM_EVENTS"], "a") as f:
+            f.write(json.dumps({"t": time.time(), **d}) + "\n")
+
+
+def loud(text):
+    return f"\x1b[1m{text}\x1b[0m" if sys.stdout.isatty() else text
+
+
 def stage(p, what):
     """Tells the window how far the work is, and the terminal too."""
     names = dict(download="Загрузка", check="Проверка", install="Установка", remove="Удаление")
     if what in names:
-        print(f"\x1b[1m{names[what]}: {p.title}\x1b[0m" if sys.stdout.isatty() else f"{names[what]}: {p.title}", flush=True)
-    if "PURPLE_PALM_EVENTS" in os.environ:
-        with open(os.environ["PURPLE_PALM_EVENTS"], "a") as f:
-            f.write(json.dumps({"t": time.time(), "name": p.name, "stage": what}) + "\n")
+        print(loud(f"{names[what]}: {p.title}"), flush=True)
+    tell(name=p.name, stage=what)
 
 
 WHY = dict(
@@ -537,14 +547,42 @@ def remove(p, purge=False):
     return code
 
 
+UNSIGNED = {  # why a sign-in did not work out: what gh says, and our words for it
+    "timed out|expired": "Срок действия кода истёк.", "denied": "Доступ не подтверждён.", "dial tcp|no such host|connection": "Нет связи с GitHub.",
+}  # fmt: skip
+
+
 def login():
-    """Signs git in to GitHub, for the repositories that are not public yet."""
+    """Signs git in to GitHub, for the repositories that are not public yet. The command of GitHub does it, but without a terminal: so it
+    asks nothing, and its one-time code is told in our words. The window opens the page by itself, it may bring the browser to the front."""
     if not shutil.which("gh"):
+        print("Для входа устанавливается программа GitHub.", flush=True)
         code = subprocess.call(["sudo", "pacman", "-S", "--needed", "--noconfirm", "github-cli"])
         if code:
             return code
-    code = subprocess.call(["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"])
-    return code or subprocess.call(["gh", "auth", "setup-git", "--hostname", "github.com"])
+    said, shown = [], ""
+    ask = "gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"
+    pipe = dict(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    with subprocess.Popen(ask, env=os.environ | dict(NO_COLOR="1", GH_PROMPT_DISABLED="1"), **pipe) as p:
+        for line in p.stdout:
+            said.append(line)
+            code = re.search(r"\b[0-9A-Z]{4}-[0-9A-Z]{4}\b", line)
+            if code and not shown:
+                shown = code[0]
+                print(f"Код для входа: {loud(shown)}\n\n1. Откройте страницу {DEVICE}\n2. Войдите в свою учётную запись GitHub.")
+                print("3. Введите код и подтвердите доступ.\n\nОжидание подтверждения.", flush=True)
+                tell(name="", stage="code", code=shown)
+                if "PURPLE_PALM_EVENTS" not in os.environ and shutil.which("xdg-open"):
+                    quiet = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    subprocess.Popen(["xdg-open", DEVICE], start_new_session=True, **quiet)
+    code, text = ended(p.returncode), "".join(said[-3:]).strip()
+    if code:
+        print("Вход не выполнен.", next((words for sign, words in UNSIGNED.items() if re.search(sign, text)), text), file=sys.stderr)
+        return code
+    code = subprocess.call(["gh", "auth", "setup-git", "--hostname", "github.com"])
+    if not code:
+        print("Вход выполнен.")
+    return code
 
 
 def waiting(d=None):
@@ -597,7 +635,10 @@ def main(a):
             print(f"{p.title}: доступно обновление")
         return 0 if d["online"] else print(WHY["offline"], file=sys.stderr) or 1
     if what == "login":
-        return login()
+        try:
+            return login()
+        except KeyboardInterrupt:
+            return 130
     if what == "set" and len(names) == 2 and names[0] in USUAL | PERMITS and names[1] in ("yes", "no"):
         if names[0] in PERMITS:
             import report

@@ -88,6 +88,7 @@ class App:
         self.ask = None  # (title, text, [(choice, what it does)])
         self.choice = 0
         self.text = None  # what came out of an earlier installation
+        self.code = ""  # with which GitHub is told who is there
         self.quit = False
         busy = [p.name for p in model.job.names] if model.job else []
         first = [i for i, p in enumerate(self.rows) if p.name in busy or not busy and model.status(p)[1] == "new"]
@@ -217,11 +218,13 @@ class App:
         elif console.code is None:
             if k == "stop":
                 console.stop()
+            elif k == "enter" and self.code:
+                self.m.invite(self.code)
             elif k not in ("drag", "drop"):
                 console.key(k)
         elif k in ("enter", "esc", "back", "space", "q", "й"):
             self.m.finish()
-            self.screen, self.button = "list", 0
+            self.screen, self.button, self.code = "list", 0, ""
 
     @property
     def settings(self):
@@ -406,7 +409,10 @@ class App:
         W = min(c.w - 6, 120)
         x = (c.w - W) // 2
         names = " · ".join(p.title for p in job.names)
-        head = job.title.upper() + (f": {names}" if len(names) < W - 30 else "")
+        head = job.title.upper() + (f": {names}" if 0 < len(names) < W - 30 else "")
+        if last.get("code") and not self.code:
+            self.code = last["code"]
+            self.m.invite(self.code)
         ramp = RUN if con.code is None else FINE if not con.code else WRONG
         y = 1 if c.h < 32 else 2
         section(c, x, y, W, head, t, lasted((con.ended or now) - con.began), ramp)
@@ -427,7 +433,10 @@ class App:
                 c.put(x + 2, y, "Требуется пароль пользователя. Введённые знаки не отображаются.", WARN)
             elif con.back:
                 c.put(x + 2, y, "Просмотр предыдущего вывода. Прокрутите вниз, чтобы вернуться.", DIM)
-            hints(c, c.h - 2, [("Ctrl+C", "прервать", "stop"), ("Колесо", "прокрутка", "")], self.hover)
+            elif self.code:
+                c.put(x + 2, y, "Код скопирован. Вставьте его на странице GitHub, которая открылась в браузере."[: W - 2], WARN)
+            page = [("Enter", "открыть страницу ещё раз", "enter")] if self.code else []
+            hints(c, c.h - 2, [*page, ("Ctrl+C", "прервать", "stop"), ("Колесо", "прокрутка", "")], self.hover)
         else:
             a = c.badge(x + 1, y, "✓ Выполнено" if not con.code else "✗ Не выполнено", GOOD if not con.code else BAD)
             c.put(a + 1, y, self.result(job)[: x + W - a - 1], TEXT)
@@ -436,10 +445,12 @@ class App:
 
     def result(self, job):
         code = job.code
+        if not job.names:
+            return "Вход в GitHub не выполнен." if code else "Программы из закрытых репозиториев теперь можно установить."
         if not code:
             if job.title == "Удаление":
                 return "Программа удалена." if len(job.names) == 1 else "Программы удалены."
-            return "" if not job.names else "Установлена последняя версия." if len(job.names) == 1 else "Установлены последние версии."
+            return "Установлена последняя версия." if len(job.names) == 1 else "Установлены последние версии."
         why = {2: "Не удалось загрузить программу.", 3: "Программа не поддерживает этот ноутбук.", 130: "Операция прервана."}
         return why.get(code, f"Код завершения {code}.") + " Вывод сохранён в журнале."
 

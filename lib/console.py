@@ -1,6 +1,6 @@
 """A command in a terminal of its own, drawn as a part of the window. It goes on when the window is closed or hidden."""
 
-import fcntl, json, os, pty, signal, struct, sys, termios, time
+import copy, fcntl, json, os, pty, signal, struct, sys, termios, time
 import pyte
 from PyQt6.QtCore import QSocketNotifier, QTimer
 from draw import *
@@ -42,6 +42,16 @@ class Screen(pyte.HistoryScreen):
                 self.buffer[i].update(row)
             self.cursor.x, self.cursor.y = min(x, self.columns - 1), min(y, self.lines - 1)
             self.cursor.attrs = self.default_char
+
+    def save_cursor(self):
+        """There is one place for it, as in a real terminal: whoever comes back twice comes back to the same spot."""
+        self.savepoints.clear()
+        super().save_cursor()
+
+    def restore_cursor(self):
+        saved = self.savepoints[-1:]
+        super().restore_cursor()
+        self.savepoints += [s._replace(cursor=copy.copy(self.cursor)) for s in saved]
 
 
 class Console:

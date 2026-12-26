@@ -2,8 +2,8 @@
 (ui.py) whenever it is wanted. What takes time is done by the hub's own command (hub.py) in a process of its own."""
 
 import os, sys, time
-from PyQt6.QtCore import QFileSystemWatcher, QObject, QProcess, Qt, QTimer
-from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt6.QtCore import QFileSystemWatcher, QObject, QProcess, Qt, QTimer, QUrl
+from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication
 import hub, report, ui, window
 from console import Job
@@ -204,10 +204,13 @@ class Model(QObject):
             os.remove(f"{hub.OUTPUT}/{old}")
         if job.code or report.waiting():  # a failure, or the tables that could be read with the password
             self.report()
+        if not job.names and not job.code:  # signed in to GitHub: there may be more to see now
+            self.look()
         w = self.desk.window
         if not (w and w.isVisible() and w.isActiveWindow()):
             names = ", ".join(p.title for p in job.names)
-            self.desk.say(f"{job.title}: выполнено" if not job.code else f"{job.title}: ошибка", names + ".", "Открыть")
+            text = names + "." if names else "Подробности в окне программы." if job.code else "Закрытые репозитории теперь доступны."
+            self.desk.say(f"{job.title}: выполнено" if not job.code else f"{job.title}: ошибка", text, "Открыть")
 
     def finish(self):
         """The result has been read."""
@@ -222,11 +225,14 @@ class Model(QObject):
         if hub.HUB in job.names and not job.code and job.title != "Удаление" and HERE == hub.HUB.home:
             return self.restart()
         self.dress()
-        if job.title == "Вход в GitHub":
-            self.look()
 
     def login(self):
         self.work("Вход в GitHub", ["login"], [])
+
+    def invite(self, code):
+        """The page of GitHub where the one-time code of the sign-in belongs, with the code ready to be pasted there."""
+        QGuiApplication.clipboard().setText(code)
+        QDesktopServices.openUrl(QUrl(hub.DEVICE))
 
     def open(self, p):
         QProcess.startDetached(p.window[0], p.window[1:])
