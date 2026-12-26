@@ -202,7 +202,7 @@ class Model(QObject):
                     f.write(text)
         for old in sorted(os.listdir(hub.OUTPUT))[:-40]:
             os.remove(f"{hub.OUTPUT}/{old}")
-        if job.code:
+        if job.code or report.waiting():  # a failure, or the tables that could be read with the password
             self.report()
         w = self.desk.window
         if not (w and w.isVisible() and w.isActiveWindow()):
@@ -240,7 +240,7 @@ class Model(QObject):
 
     # ── reports ──
     def report(self):
-        """Sends what is due, if anything may be sent: once an hour, after a failure, and as soon as it is allowed."""
+        """Sends what is due, if anything may be sent: once an hour, after an installation, and as soon as it is allowed."""
         self.reported = time.time()
         if any(self.conf.get(k) for k in report.KINDS):
             self.command("report --send", lambda *_: None)

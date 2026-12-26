@@ -9,7 +9,7 @@ os.environ["HOME"] = tempfile.mkdtemp(prefix="hub-ui-")
 from PyQt6.QtDBus import QDBusConnection
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
-import hub, sample, tray, ui, window
+import hub, report, sample, tray, ui, window
 from console import Console
 from draw import BG, Canvas
 
@@ -198,6 +198,14 @@ def reports():
     m.tick()
     m.tick()
     ok("then it is done once an hour", asked[n:].count("report --send") == 1, asked[n:])
+    for name, sent in ("nothing has to be sent after an installation", 0), ("but the tables it has read are sent at once", 1):
+        n = len(asked)
+        if sent:
+            hub.write(report.OUTBOX + "/1-laptop-purple-palm-hub.json", {})
+        m.work("Установка", ["list"], [])
+        ended = wait(lambda: m.job.code is not None)
+        ok(name, ended and m.job.code == 0 and asked[n:].count("report --send") == sent, (m.job.code, asked[n:]))
+        m.finish()
 
 
 class Painter:
