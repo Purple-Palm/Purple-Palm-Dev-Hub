@@ -338,7 +338,7 @@ HUB = Hub("purple-palm-hub", "Purple Palm Dev Hub", "Установка, обн�
 PROGRAMS = [
     ArchUpdate("arch-update", "Arch Update", "Обновление системы: ответы на вопросы pacman, проверка результата, журнал.", "arch-update-cactus"),
     Program("battery-workout", "Battery Workout", "Калибровка и тренировка батареи, график заряда, ограничение зарядки."),
-    Program("fan-pilot", "Fan Pilot", "Все вентиляторы компьютера, температура и нагрузка процессора, управление кулером на HP 15-bw0xx."),
+    Program("fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx."),
     Program("palm-monitor", "Palm Monitor", "Процессор, память, диски, сеть, процессы и профили скорости процессора.", "overdrive", older=("overdrive",)),
 ]
 ALL = {p.name: p for p in (*PROGRAMS, HUB)}
