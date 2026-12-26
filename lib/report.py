@@ -177,10 +177,10 @@ def all_of(d, clean):
 
 
 # ── what goes into a report ──
-def one(path):
+def one(path, most=4096):
     try:
         with open(path, errors="replace") as f:
-            return f.read(4096)
+            return f.read(most)
     except OSError:
         return ""
 

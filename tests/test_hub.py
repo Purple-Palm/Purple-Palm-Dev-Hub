@@ -39,7 +39,12 @@ git fetch -q --force origin dev:refs/new/dev refs/tags/stable:refs/new/stable
 git reset -q --hard "refs/new/$(cat ~/.local/state/arch-update-auto/channel 2>/dev/null || echo stable)"
 exit 10
 """, "bin/arch-update-launcher": "#!/bin/sh\n"}  # fmt: skip
-CHECK = "import sys\nif sys.argv[1:] == ['check'] and %d: sys.exit('Нужен другой ноутбук.')\nprint('подходит')\n"
+CHECK = """import sys
+if sys.argv[1:] == ['check'] and %d: sys.exit('Нужен другой ноутбук.')
+if sys.argv[1:] == ['check', 'control']: sys.exit('Управление проверено на другом ноутбуке.')
+if sys.argv[1:] == ['check', '--profiles']: sys.exit('Нет такой команды: check проверка')
+print('подходит')
+"""
 bad = 0
 
 
@@ -106,12 +111,18 @@ def main():
     ok("a look at everything", r.returncode == 0, r.out)
     ok("nothing is installed", "не установлена" in line("fan-pilot"), line("fan-pilot"))
     ok("a program that does not fit says so", "не поддерживается" in line("battery-workout") and state("battery-workout")["why"] == "Нужен другой ноутбук.")
+    ok("one that fits only in part too", state("fan-pilot")["fits"] is True and state("fan-pilot")["full"] is False, state("fan-pilot"))
+    ok("an answer nobody understands is none", state("palm-monitor")["full"] is None, state("palm-monitor"))
+    files = ("bin/fan-pilot", "bin/fan-pilot-app", "lib/ui.py", "install.sh", "uninstall.sh")
+    ok("its size is known before", state("fan-pilot")["size"] == sum(os.path.getsize(f"{HUBS}/fan-pilot/{f}") for f in files), state("fan-pilot"))
 
     r = hub("install", "battery-workout")
     ok("it is not installed either", r.returncode == 3 and "Нужен другой ноутбук." in r.out and not os.path.exists(LOCAL + "/lib"), r.out)
 
     r = hub("install", "fan-pilot")
     ok("an installation", r.returncode == 0 and os.path.exists(LOCAL + "/lib/fan-pilot/ui.py") and "последняя версия" in line("fan-pilot"), r.out)
+    here = [f"{LOCAL}/{f}" for f in ("bin/fan-pilot", "bin/fan-pilot-app", "lib/fan-pilot/ui.py", "lib/fan-pilot/uninstall.sh")]
+    ok("its size and what works of it", state("fan-pilot")["size"] == sum(map(os.path.getsize, here)) and state("fan-pilot")["full"] is False, state("fan-pilot"))
 
     put("fan-pilot", {"README.md": "more text\n", "NEWS.md": "# Что нового\n\n## 24.12.2026\n- Второе.\n\n## 23.12.2026\n- Первое.\n"})
     hub("look")
@@ -218,6 +229,8 @@ def main():
 
     r = hub("remove", "fan-pilot", "--purge")
     ok("a removal", r.returncode == 0 and "удалён --purge" in r.out and "не установлена" in line("fan-pilot"), r.out)
+    k = state("fan-pilot")
+    ok("what there is on GitHub stays known", k["date"] and k["target"] and not {"commit", "mark", "when", "news"} & set(k), k)
     r = hub("remove", "all")
     ok("a removal of everything", r.returncode == 0 and not os.listdir(LOCAL + "/lib") and "не установлена" in line("palm-monitor"), r.out)
     sh("bash", f"{HUBS}/overdrive/install.sh")  # by hand; the hub does not know it yet

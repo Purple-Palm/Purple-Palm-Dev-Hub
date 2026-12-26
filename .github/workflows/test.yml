@@ -25,7 +25,7 @@ jobs:
         run: |
           useradd -m tester
           chown -R tester: .
-          su tester -c 'for t in ui hub report laptop; do python3 tests/test_$t.py || exit; done; node --test relay/test.mjs && tests/test_install.sh'
+          su tester -c 'for t in ui hub facts report laptop; do python3 tests/test_$t.py || exit; done; node --test relay/test.mjs && tests/test_install.sh'
 
   stable:
     needs: test

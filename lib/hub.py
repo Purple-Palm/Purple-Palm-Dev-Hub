@@ -5,8 +5,9 @@ Every program stays in a repository of its own with its own installer. The hub k
 install.sh from it, and the installed uninstall.sh; so a program can always be installed without the hub, and the hub notices
 one that was.
 
-state.json    {"checked": when, "online": is GitHub in reach, "programs": {name: {"commit", "mark", "when", "target", "date", "news", "fits", "why", "trouble"}}}
-              commit: what is installed; mark: how its files looked then; target: what it should be; news: changes in between
+state.json    {"checked": when, "online": is GitHub in reach, "programs": {name: {"commit", "mark", "when", "target", "date", "news", "changes", "fits", "why", "full", "size", "trouble"}}}
+              commit: what is installed; mark: how its files looked then; target: what it should be; news: how many changes in
+              between; changes: what they are, in words; full: does all of it work on this laptop; size: in bytes
 log.jsonl     one line for everything that was done: {"t", "what", "name", "commit", "code", "secs"}
 output/       what was printed meanwhile, if it was done in the window
 reports/      see report.py
@@ -132,6 +133,13 @@ def blob(path):
     return hashlib.sha1(b"blob %d\0" % len(d) + d).hexdigest()
 
 
+def weight(path):
+    """The bytes of a file, or of everything in a folder besides what git and Python put there."""
+    if not os.path.isdir(path):
+        return os.path.getsize(path) if os.path.exists(path) else 0
+    return sum(weight(f"{path}/{f}") for f in os.listdir(path) if f not in (".git", "__pycache__"))
+
+
 def built(path):
     """Was it compiled on this laptop? Then no commit has it."""
     with open(path, "rb") as f:
@@ -144,10 +152,11 @@ class Program:
 
     own = False  # does it keep itself up to date?
 
-    def __init__(self, name, title, what, repo="", older=(), units=()):
+    def __init__(self, name, title, what, repo="", older=(), units=(), full="check", part=""):
         self.name, self.title, self.what = name, title, what
         self.repo, self.names = repo or name, (name, *older)
         self.units = units  # its services besides the one that is called like the program
+        self.full, self.part = full, part  # how it tells whether all of it works on this laptop, and what does if not
         self.copy = f"{CACHE}/{name}"
 
     # ── what is installed ──
@@ -252,6 +261,18 @@ class Program:
         r = run("python3", "-IB", f"bin/{tool}", "check", cwd=self.copy, timeout=20)
         return r.returncode == 0, (r.stderr or r.stdout).strip()
 
+    def supports(self):
+        """Does all of it work on this laptop? None if an older version does not know the question."""
+        tool = [f"{LOCAL}/bin/{self.here}"] if self.here else ["python3", "-IB", "bin/" + min(os.listdir(self.copy + "/bin"), key=len)]
+        r = run(*tool, *self.full.split(), cwd=self.copy, timeout=20)
+        return True if r.returncode == 0 else False if "провере" in r.stdout + r.stderr else None
+
+    def weigh(self):
+        """How many bytes it is."""
+        n = self.here
+        paths = [f"{LOCAL}/bin/{n}", f"{LOCAL}/bin/{n}-app", f"{LOCAL}/lib/{n}"] if n else [f"{self.copy}/{p}" for p in PARTS]
+        return sum(map(weight, paths))
+
     def look(self, early=False):
         """Everything state.json says about it."""
         known = state()["programs"].get(self.name, {})
@@ -267,13 +288,14 @@ class Program:
         if self.here:
             c = self.commit(known)
             d |= dict(commit=c, mark=self.mark() if c else "", news=self.news(c, t))
-            d["changes"] = self.changes(c if d["news"] else "", t)
+            d |= dict(changes=self.changes(c if d["news"] else "", t), full=self.supports(), size=self.weigh())
         elif not d["trouble"]:
             d["changes"] = self.changes("", t)
             with alone(self.name, wait=False, folder=CACHE) as free:
                 if free:
                     self.checkout(t)
                     d["fits"], d["why"] = self.suits()
+                    d |= dict(full=self.supports(), size=self.weigh())
         return d
 
     # ── changes ──
@@ -313,6 +335,12 @@ class ArchUpdate(Program):
 
     def suits(self):
         return (True, "") if shutil.which("pacman") else (False, "Требуется Arch Linux.")
+
+    def supports(self):
+        return self.suits()[0]
+
+    def weigh(self):
+        return weight(self.home) if self.here else super().weigh()
 
     def put(self):
         """Its installer brings it here and moves it from one branch to the other; along a branch it goes by itself."""
@@ -382,8 +410,14 @@ HUB = Hub("purple-palm-hub", "Purple Palm Dev Hub", "Установка, обн�
 PROGRAMS = [
     ArchUpdate("arch-update", "Arch Update", "Обновление системы: ответы на вопросы pacman, проверка результата, журнал.", "arch-update-cactus"),
     Program("battery-workout", "Battery Workout", "Тренировочные циклы батареи, заряд и напряжение каждой ячейки, заключение о её состоянии.", units=("battery-normal-mode",)),
-    Program("fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx."),
-    Program("palm-monitor", "Palm Monitor", "Процессор, память, диски, сеть, процессы и профили скорости процессора.", "overdrive", older=("overdrive",)),
+    Program(
+        "fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx.",
+        full="check control", part="доступно наблюдение",
+    ),  # fmt: skip
+    Program(
+        "palm-monitor", "Palm Monitor", "Процессор, память, диски, сеть, процессы и профили скорости процессора.", "overdrive",
+        older=("overdrive",), full="check --profiles", part="без профилей процессора",
+    ),  # fmt: skip
 ]
 ALL = {p.name: p for p in (*PROGRAMS, HUB)}
 LEAVING = [ALL[n] for n in ("battery-workout", "palm-monitor", "fan-pilot", "arch-update", "purple-palm-hub")]  # the order of a removal
@@ -474,6 +508,8 @@ def install(p):
         code = 130
     if code == 0:
         learn(p.name, commit=p.commit({}) if p.own and p is not HUB else commit, mark=p.mark(), when=began, news=0, target=commit, trouble="")
+        if p is not HUB:
+            learn(p.name, full=p.supports(), size=p.weigh())
         import report
 
         report.tables()
@@ -492,7 +528,8 @@ def remove(p, purge=False):
     if code == 0 and p is not HUB:
         with alone("state"):
             d = state()
-            d["programs"].get(p.name, {}).clear()
+            for k in "commit", "mark", "when", "news", "told":  # what there is on GitHub stays known
+                d["programs"].get(p.name, {}).pop(k, None)
             write(STATE + "/state.json", d)
     if p is not HUB or code:
         note(what="purge" if purge else "remove", name=p.name, code=code, secs=round(time.time() - began))
