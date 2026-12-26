@@ -18,12 +18,30 @@ ARROWS = dict(up=b"A", down=b"B", right=b"C", left=b"D")
 
 
 class Screen(pyte.HistoryScreen):
-    """What a program asks its terminal gets an answer."""
+    """A terminal that answers what a program asks it, and has a second page for those that fill all of it."""
 
     answer = staticmethod(lambda data: None)
+    PAGE = {47, 1047, 1049}
+    first = None  # the first page, while the second is shown
 
     def write_process_input(self, data):
         self.answer(data.encode())
+
+    def set_mode(self, *modes, **k):
+        super().set_mode(*modes, **k)
+        if k.get("private") and self.PAGE & set(modes) and not self.first:
+            self.first = {y: dict(row) for y, row in self.buffer.items()}, self.cursor.x, self.cursor.y
+            self.erase_in_display(2)
+
+    def reset_mode(self, *modes, **k):
+        super().reset_mode(*modes, **k)
+        if k.get("private") and self.PAGE & set(modes) and self.first:
+            (rows, x, y), self.first = self.first, None
+            self.erase_in_display(2)
+            for i, row in rows.items():
+                self.buffer[i].update(row)
+            self.cursor.x, self.cursor.y = min(x, self.columns - 1), min(y, self.lines - 1)
+            self.cursor.attrs = self.default_char
 
 
 class Console:
@@ -127,7 +145,7 @@ class Console:
     @property
     def full(self):
         """Has the program taken the whole terminal for itself?"""
-        return any(m << 5 in self.screen.mode for m in (47, 1047, 1049))
+        return self.screen.first is not None
 
     def scroll(self, n):
         self.back = max(0, min(len(self.screen.history.top), self.back + n))

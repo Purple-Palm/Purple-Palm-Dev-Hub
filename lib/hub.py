@@ -342,6 +342,7 @@ PROGRAMS = [
     Program("palm-monitor", "Palm Monitor", "Монитор системы и профили мощности процессора.", "overdrive", older=("overdrive",)),
 ]
 ALL = {p.name: p for p in (*PROGRAMS, HUB)}
+LEAVING = [ALL[n] for n in ("battery-workout", "palm-monitor", "fan-pilot", "arch-update", "purple-palm-hub")]  # the order of a removal
 
 
 # ── the work, as the terminal and the window see it ──
@@ -519,8 +520,7 @@ def main(a):
     elif what == "update" and not names:
         todo = [(install, p) for p in waiting()]
     elif what == "remove" and names and set(names) <= {*ALL, "all"}:
-        order = "battery-workout", "palm-monitor", "fan-pilot", "arch-update", "purple-palm-hub"
-        todo = [(lambda p: remove(p, purge), ALL[n]) for n in order if ALL[n].here and (n in names or "all" in names)]
+        todo = [(lambda p: remove(p, purge), p) for p in LEAVING if p.here and (p.name in names or "all" in names)]
     else:
         print(HELP)
         return 0 if what in ("help", "-h", "--help") else 1

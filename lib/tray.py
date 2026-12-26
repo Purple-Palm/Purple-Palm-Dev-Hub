@@ -186,7 +186,7 @@ class Model(QObject):
         os.remove(job.path)
         self.reload()
         self.dress()
-        os.makedirs(OUTPUT, exist_ok=True)
+        os.makedirs(OUTPUT, mode=0o700, exist_ok=True)  # what was typed too early for the password stands in the output
         text = job.console.text()
         for e in self.log:
             if e["t"] >= int(job.console.began):
@@ -205,7 +205,10 @@ class Model(QObject):
         self.desk.stay = self.conf["background"]
         gone = not hub.HUB.here and HERE == hub.HUB.home
         if gone:
-            return self.desk.quit()
+            self.desk.quit()
+            if not os.path.isdir(hub.STATE) and os.path.exists(self.desk.memory):  # it has gone with everything it knew
+                os.remove(self.desk.memory)
+            return
         if hub.HUB in job.names and not job.code and job.title != "Удаление" and HERE == hub.HUB.home:
             return self.restart()
         self.dress()

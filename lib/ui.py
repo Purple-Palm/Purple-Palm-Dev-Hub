@@ -180,8 +180,8 @@ class App:
             i = int(k[7:]) if k != "enter" else self.choice
             args, self.ask = self.ask[2][i][1], None
             if args:
-                every = args[1] == "all"
-                self.work("Удаление", args, [p for p in self.rows if p.here and (every or p.name == args[1])])
+                rows = {p.name: p for p in self.rows}
+                self.work("Удаление", args, [rows[p.name] for p in hub.LEAVING if rows[p.name].here and args[1] in ("all", p.name)])
 
     def key_work(self, k):
         console = self.m.job.console
@@ -368,10 +368,12 @@ class App:
             self.stages(c, x, y, W, job, last, t)
             y += 3
         h = c.h - y - 7
-        c.panel(x, y, W, h + 2, PANEL)
+        under = BG if con.full else PANEL  # a program that fills the terminal brings its own background
+        if not con.full:
+            c.panel(x, y, W, h + 2, under)
         if (con.w, con.h) != (W - 4, h):
             con.size(W - 4, h)
-        con.draw(c, x + 2, y + 1, PANEL)
+        con.draw(c, x + 2, y + 1, under)
         y = c.h - 4
         if con.code is None:
             if con.secret:
@@ -382,12 +384,15 @@ class App:
         else:
             a = c.badge(x + 1, y, "✓ Выполнено" if not con.code else "✗ Не выполнено", GOOD if not con.code else BAD)
             c.put(a + 1, y, self.result(job)[: x + W - a - 1], TEXT)
-            hints(c, c.h - 2, [("Enter", "вернуться к списку", "back"), ("Колесо", "прокрутка", "")], self.hover)
+            gone = job.title == "Удаление" and not con.code and job.names[-1].name == hub.HUB.name
+            hints(c, c.h - 2, [("Enter", "закрыть" if gone else "вернуться к списку", "back"), ("Колесо", "прокрутка", "")], self.hover)
 
     def result(self, job):
         code = job.code
         if not code:
-            return "" if not job.names else "Программа удалена." if job.title == "Удаление" else "Установлена последняя версия."
+            if job.title == "Удаление":
+                return "Программа удалена." if len(job.names) == 1 else "Программы удалены."
+            return "" if not job.names else "Установлена последняя версия." if len(job.names) == 1 else "Установлены последние версии."
         why = {2: "Не удалось загрузить программу.", 3: "Программа не поддерживает этот ноутбук.", 130: "Операция прервана."}
         return why.get(code, f"Код завершения {code}.") + " Вывод сохранён в журнале."
 
