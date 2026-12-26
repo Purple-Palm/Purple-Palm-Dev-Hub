@@ -169,6 +169,10 @@ def main():
     # a program that changes its name
     hub("install", "palm-monitor")
     ok("the old name", os.path.exists(LOCAL + "/lib/overdrive") and "последняя версия" in line("palm-monitor"), line("palm-monitor"))
+    with open(LOCAL + "/lib/overdrive/overdrive-load", "wb") as f:
+        f.write(b"\x7fELF")
+    hub("look")
+    ok("what was built on the laptop does not hide the version", "последняя версия" in line("palm-monitor"), state("palm-monitor"))
     for old, new in ("bin/overdrive", "bin/palm-monitor"), ("bin/overdrive-app", "bin/palm-monitor-app"):
         git("overdrive", "mv", old, new)
     put("overdrive", {"install.sh": INSTALL.replace("NAME", "palm-monitor") + "rm -rf $L/lib/overdrive $L/bin/overdrive*\n", "uninstall.sh": UNINSTALL.replace("NAME", "palm-monitor")})
@@ -214,6 +218,7 @@ def main():
     ok("a removal", r.returncode == 0 and "удалён --purge" in r.out and "не установлена" in line("fan-pilot"), r.out)
     r = hub("remove", "all")
     ok("a removal of everything", r.returncode == 0 and not os.listdir(LOCAL + "/lib") and "не установлена" in line("palm-monitor"), r.out)
+    sh("bash", f"{HUBS}/overdrive/install.sh")  # by hand; the hub does not know it yet
 
     # a server that says no, and no server
     class No(http.server.BaseHTTPRequestHandler):
@@ -230,6 +235,7 @@ def main():
     shutil.rmtree(HOME + "/.cache")
     r = hub("look", PURPLE_PALM_GITHUB=f"http://127.0.0.1:{s.server_port}/", NO_PROXY="*", no_proxy="*")
     ok("a closed repository", "требуется вход в GitHub" in line("fan-pilot"), r.out + line("fan-pilot"))
+    ok("of an installed program too", "требуется вход в GitHub" in line("palm-monitor"), line("palm-monitor"))
     s.shutdown()
     r = hub("look", PURPLE_PALM_GITHUB="http://127.0.0.1:1/", NO_PROXY="*", no_proxy="*")
     ok("no network", r.returncode == 1 and "Нет связи" in r.out, r.out)

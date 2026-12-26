@@ -115,11 +115,9 @@ class App:
     # ── what can be done with a program ──
     def buttons(self, p):
         kind = self.m.status(p)[1]
-        if kind == "closed":
-            return [("Войти в GitHub", "login")]
+        out = [("Войти в GitHub", "login")] if kind == "closed" else [("Обновить", "install")] if kind == "new" else []
         if not p.here:
-            return [] if kind == "unfit" or not p.copy else [("Установить", "install")]
-        out = [("Обновить", "install")] if kind == "new" else []
+            return out if kind in ("closed", "unfit") else [("Установить", "install")]
         return out + ([("Открыть", "open")] if p is not hub.HUB else []) + [("Удалить", "remove")]
 
     def do(self, what):
@@ -319,6 +317,8 @@ class App:
         for i, p in enumerate(self.rows):
             word, kind = self.m.status(p)
             sign, col = KIND[kind]
+            if kind == "closed" and p.here:
+                sign = "●"
             here = i == self.at
             if here:
                 pill(c, x, y, W, t)
@@ -348,6 +348,10 @@ class App:
             elif k.get("date"):
                 s += f" Версия от {day(k['date'])}."
             lines.append((s, WARN if kind == "new" else DIM))
+            if kind == "closed":
+                lines.append(("Репозиторий закрыт. Для проверки обновлений требуется вход в GitHub.", WARN))
+            if p.here != p.name:
+                lines.append((f"Установлена прежняя версия, {p.here.capitalize()}. Обновление сохранит её настройки.", DIM))
             if p is hub.HUB:
                 lines.append(("Хаб обновляется самостоятельно, когда окно закрыто.", DIM))
             elif p.own:

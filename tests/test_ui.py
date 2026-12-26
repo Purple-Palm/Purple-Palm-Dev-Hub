@@ -102,6 +102,11 @@ def screens():
     ok("a program that does not fit says why and cannot be installed", "Поддерживаются только" in seen(a)[0] and "do install" not in seen(a)[1])
     a = scene["closed"]
     ok("a closed repository offers to sign in", "do login" in seen(a)[1])
+    a = sample.app(sample.Model(NOW, here="palm-monitor", new="", palm_monitor=dict(trouble="closed")))
+    a.key("row 3")
+    a.rows[a.at].here = "overdrive"
+    page, keys = seen(a, 84, 24)
+    ok("also for an installed program, whose old name is told", "do login" in keys and "do open" in keys and "do remove" in keys and "Overdrive" in page, page)
     a = scene["work"]
     a.key("q")
     ok("while something is done the keys belong to it", a.m.job.console.typed == ["q"] and not a.quit)

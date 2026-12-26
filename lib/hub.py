@@ -171,7 +171,7 @@ class Program:
         for c in self.git("rev-list", "--all", "--max-count=300", "--", *PARTS).stdout.split():
             tree = self.git("ls-tree", "-r", c, "bin", "lib", "uninstall.sh").stdout
             tree = {os.path.basename(path): meta.split()[2] for meta, path in (line.split("\t") for line in tree.splitlines())}
-            if files and all(tree.get(n) == b for n, b in files.items()):
+            if self.here in tree and all(tree.get(n, b) == b for n, b in files.items()):  # what was built on the laptop is in no commit
                 return c
         return ""
 
@@ -504,6 +504,8 @@ def status(p, d=None):
     if p.here:
         if k.get("news"):
             return "доступно обновление", "new"
+        if k.get("trouble") == "closed":
+            return "требуется вход в GitHub", "closed"
         return ("последняя версия", "fine") if k.get("target") else ("версия не проверена", "unknown")
     if k.get("trouble") == "closed":
         return "требуется вход в GitHub", "closed"
