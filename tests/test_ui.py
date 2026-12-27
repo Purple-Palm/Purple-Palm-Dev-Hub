@@ -218,6 +218,8 @@ def drawings():
             if len(m) != n or {len(row) for row in m} != {n} or not any(any(row) for row in m):
                 wrong.append((name, n, live))
     ok("every picture fills its square", not wrong, wrong[:3])
+    points = lambda n: ["".join(".#"[p is not None] for p in row) for row in art.scene(n, n, 0)]
+    ok("a small palm is the one of the icon", points(22) == list(art.icon.PALM) and points(14) == art.LITTLE, points(14))
     loud = lambda m: max(max(p) - min(p) for row in m for p in row if p)
     ok("and is grey while its program is not there", loud(ui.pale("fan-pilot", 26)) < 60 < 200 < loud(art.picture("fan-pilot", 26)), loud(ui.pale("fan-pilot", 26)))
 
@@ -239,7 +241,7 @@ def parts():
     m = [[red if x % 5 else None for x in range(20)] for _ in range(20)]
     count = lambda k: sum(p == red for r in assemble(m, k) for p in r)
     ok("so do pictures", assemble(m, 1) is m and count(0) == 0 and count(0.2) < count(0.7) < count(1) == 320, (count(0), count(0.2), count(0.7)))
-    for values in [], [0.5], [1.0] * 140 + [i / 60 for i in range(60)]:
+    for values in [], [0.5], [None] * 5, [0.1, None, 0.9, None, None, 0.3], [1.0] * 140 + [i / 60 for i in range(60)]:
         dots(c, 1, 5, 30, 3, values, ARCH)
     ok("a chart draws its last points", c.ch[5][30] != " " and c.ch[5][1] == " " != c.ch[7][1], text(c))
 

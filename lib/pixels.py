@@ -121,9 +121,9 @@ def button(c, x, y, text, on, t, key, hot=False):
 
 
 def dots(c, x, y, w, h, values, ramp):
-    """A small chart: numbers from 0 to 1, two to a column, the newest on the right, as a line of dots over a soft fill."""
+    """A small chart: numbers from 0 to 1, two to a column, the newest on the right, as a line of dots over a soft fill. None leaves a gap."""
     values = values[-2 * w :]
-    ys = [None] * (2 * w - len(values)) + [min(h * 4 - 1, max(0, round((1 - v) * (h * 4 - 1)))) for v in values]
+    ys = [None] * (2 * w - len(values)) + [None if v is None else min(h * 4 - 1, max(0, round((1 - v) * (h * 4 - 1)))) for v in values]
     for i in range(w):
         pair, col = ys[i * 2 : i * 2 + 2], ramp(i / 90)
         if pair == [None, None]:

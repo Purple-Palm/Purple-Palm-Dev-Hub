@@ -3,7 +3,7 @@ asked for, so it fits a tile as well as a whole page; what a program shows right
 
 import random
 from PyQt6.QtGui import QColor
-import models, rotor
+import icon, models, rotor
 from pixels import *
 
 TEAL, CYAN, BLUE, VIOLET, LILAC, ROSE = pal("#00f5c4", "#00d2ff", "#4f7bff", "#8b5cff", "#d65cff", "#ff5ca8")
@@ -218,8 +218,41 @@ def sea(m, y0, cx, wide, k, t):
             x += n + 2 + int(g.random() * 6)
 
 
+LITTLE = """
+..###...###...
+.#####.#####..
+##..#####..##.
+#..#######..##
+..##.###.##..#
+.##..##...##..
+.#...##....#..
+....##........
+....##........
+....##........
+...##.........
+...##.........
+...##.........
+.######.......""".split()
+
+
+@functools.lru_cache(4)
+def little(w, h):
+    """The palm of the icon, for places where the leaves of the big one would run together."""
+    grid, m = icon.PALM if min(w, h) >= 22 else LITTLE, blank(w, h)
+    n = len(grid)
+    for y, row in enumerate(grid):
+        for x, ch in enumerate(row):
+            a, b = x + (w - n) // 2, y + (h - n) // 2
+            if ch == "#" and 0 <= a < w and 0 <= b < h:
+                hue = icon.colour(x * 21 / (n - 1), y * 21 / (n - 1))
+                m[b][a] = lerp(hue, WHITE, 0.34) if y < n / 2 and (y == 0 or grid[y - 1][x] != "#") else hue
+    return m
+
+
 def scene(w, h, t, grow=1.0, rise=1.0):
     """The palm before the sun, above the water. rise and grow, 0..1: the sun comes up, the palm grows."""
+    if h < 24:
+        return little(w, h)
     t, large = math.floor(t * 8) / 8, h > 32
     return _scene(w, h, t % 1024, round(grow * 48) / 48, round(rise * 32) / 32, large)
 
