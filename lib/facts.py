@@ -1,7 +1,7 @@
 """What the screens tell about this laptop and its programs. Files are read and systemd is asked, all of it within a few
 milliseconds; nothing is changed and no password is needed."""
 
-import datetime, glob, json, os, re, threading, time
+import contextlib, datetime, glob, json, os, re, threading, time
 import hub, report
 
 RUN = os.environ.get("PURPLE_PALM_RUN", "/run")  # only for the tests, like the next two
@@ -150,7 +150,7 @@ class Live:
     def fan_pilot(self):
         d = fresh(RUN + "/fan-pilot/state.json", 10)
         temp, rpm = d.get("temp"), d.get("rpm")
-        speed = f"{num(rpm)} об/мин" if rpm else "вентилятор остановлен" if d.get("steers") and rpm == 0 else ""
+        speed = f"{num(rpm)} об/мин" if rpm else "кулер остановлен" if d.get("steers") and rpm == 0 else ""
         numbers = dict(rpm=rpm or 0, top=max([f["top"] for f in d.get("fans") or [] if f.get("top")], default=0) or 5700)
         if temp is not None:
             return say(f"{temp:.0f}", "°C", speed, ", ".join(filter(None, (f"{temp:.0f} °C", speed))), **numbers)
@@ -162,7 +162,7 @@ class Live:
         if not load:
             return {}
         n, title = round(100 * sum(load) / len(load)), str(d.get("title") or "")
-        more = f"профиль {title}" if title else f"{len(load)} {many(len(load), 'поток', 'потока', 'потоков')} процессора"
+        more = f"профиль {title}" if title else f"{len(load)} {many(len(load), 'поток', 'потока', 'потоков')}"
         return say(str(n), "% нагрузка", more, f"нагрузка {n} %" + (", " + more if title else ""), cores=load)
 
     def battery_workout(self):
@@ -203,11 +203,50 @@ def update():
     return None
 
 
+# ── the last while, for the small charts ──
+POINTS = 160
+
+
+def column(path, i):
+    """The last numbers in column i of a file to which a service adds lines."""
+    try:
+        with open(path, "rb") as f:
+            start = max(0, os.path.getsize(path) - POINTS * 100)
+            f.seek(start)
+            rows = f.read().decode(errors="replace").split("\n")[start > 0 : -1]  # without a line that is being written
+    except OSError:
+        return []
+    out = []
+    for row in rows[-POINTS:]:
+        with contextlib.suppress(ValueError, IndexError):
+            out.append(float(row.split(",")[i]))
+    return out
+
+
+def charge():
+    """How full the battery was during the last twelve hours, from 0 to 1, as UPower remembers it."""
+    for folder in sorted(glob.glob(SYS + "/class/power_supply/BAT*"))[:1]:
+        device = "/org/freedesktop/UPower/devices/battery_" + os.path.basename(folder)
+        ask = "org.freedesktop.UPower", device, "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", "43200", str(POINTS)
+        with contextlib.suppress(ValueError, KeyError, TypeError, IndexError):
+            rows = json.loads(hub.run("busctl", "--json=short", "--timeout=2", "call", *ask, timeout=5).stdout)["data"][0]
+            return [v / 100 for t, v, _ in sorted(rows) if v > 0]
+    return []
+
+
+def updates():
+    """How many packages the last updates changed, as steps: the largest one is 1."""
+    n = [len(hub.read(path, {}).get("changed") or []) for path in sorted(glob.glob(JOURNALS + "/20*.json"))[-20:]]
+    n = [v for v in n if v]
+    return [v / max(n) for v in n for _ in range(POINTS // len(n))]
+
+
 class Watch:
-    """Looks at the programs once a second beside the window, as long as there is somebody to show it to."""
+    """Looks at the programs once a second beside the window, as long as there is somebody to show it to. now: what Live.look() says about
+    each of them; past: how that number was before, as points from 0 to 1; services: see services()."""
 
     def __init__(self):
-        self.now, self.services, self.end = {}, {}, None
+        self.now, self.past, self.services, self.end = {}, {}, {}, None
 
     def on(self, yes):
         if yes and not self.end:
@@ -219,11 +258,19 @@ class Watch:
 
     def run(self, end):
         live, n = Live(), 0
+        loads = column(RUN + "/palm-monitor/samples.csv", 3) or column(RUN + "/overdrive/samples.csv", 3)
         end.wait(0.2)  # so that there is a load to speak of
         while not end.is_set():
+            self.now = now = {p.name: live.look(p) for p in hub.PROGRAMS}
+            loads = (loads + [sum(cores) / len(cores) for cores in [now["palm-monitor"].get("cores")] if cores])[-POINTS:]
+            past = {"palm-monitor": loads}
+            if n % 5 == 0:
+                past["fan-pilot"] = [min(1, max(0, (v - 30) / 65)) for v in column(RUN + "/fan-pilot/history.csv", 1)]
+            if n % 300 == 0:
+                past |= {"battery-workout": charge(), "arch-update": updates()}
+            self.past = self.past | past
             if n % 10 == 0:
                 self.services = services()
-            self.now = {p.name: live.look(p) for p in hub.PROGRAMS}
             n += 1
             end.wait(1)
 

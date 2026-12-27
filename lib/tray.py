@@ -1,51 +1,31 @@
 """The process of the hub: the icon in the tray, the hourly look for updates and the reports, the notifications, and the window
 (ui.py) whenever it is wanted. What takes time is done by the hub's own command (hub.py) in a process of its own."""
 
-import os, sys, time
-from PyQt6.QtCore import QFileSystemWatcher, QObject, QProcess, Qt, QTimer, QUrl
+import os, sys, threading, time
+from PyQt6.QtCore import QFileSystemWatcher, QObject, QProcess, QRectF, Qt, QTimer, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QGuiApplication, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication
-import hub, report, ui, window
+import facts, hub, report, ui, window
 from console import Job
-from draw import ARCH, DIM, GOOD, RUN, WARN, WHITE, lerp
+from icon import cells
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TOOL = next(p for p in (HERE + "/purple-palm-hub", HERE + "/../bin/purple-palm-hub") if os.path.exists(p))
-DIGITS = {
-    "0": ".##.#..##..##..##..##..#.##.", "1": "..#..##...#...#...#...#..###", "2": ".##.#..#...#..#..#..#...####",
-    "3": "###....#...#.##....#...####.", "4": "#..##..##..#####...#...#...#", "5": "#####...#...###....#...####.",
-    "6": ".##.#...#...###.#..##..#.##.", "7": "####...#..#...#..#...#...#..", "8": ".##.#..##..#.##.#..##..#.##.",
-    "9": ".##.#..##..#.###...#...#.##.",
-}  # fmt: skip
-PALM = """
-..###.###..
-.#########.
-##.#####.##
-#.###.###.#
-..#..#..#..
-.....#.....
-....##.....
-....##.....""".split()
+SIZES = 22, 24, 32, 44, 48, 66
+AWAY = 600  # seconds without a window, after which the hub starts with the palm again
 
 
-def picture(new=0, tone=GOOD, sizes=(22, 32, 44, 64)):
-    """A palm, or how many programs have something new; below it a bar in the colour of the state."""
-    icon = QIcon()
-    for z in sizes:
+def picture(what, n=0, part=1.0):
+    """The palm with the state of the hub beside its trunk, see icon.py."""
+    icon, dots = QIcon(), [(QRectF(x, y, 1, 1), QColor(*col)) for (x, y), col in cells(what, n, part).items()]
+    for z in SIZES:
         px = QPixmap(z, z)
         px.fill(Qt.GlobalColor.transparent)
-        q = QPainter(px)
-        k = max(1, z // 11)  # whole pixels only: nothing gets blurred
-        rows = [DIGITS[str(min(9, new))][i : i + 4] for i in range(0, 28, 4)] if new else PALM
-        w, h = len(rows[0]) * k, len(rows) * k
-        bar = max(2, round(z / 22 * 3))
-        x0, y0 = (z - w) // 2, max(0, (z - bar - h) // 2)
-        for j, row in enumerate(rows):
-            for i, ch in enumerate(row):
-                if ch == "#":
-                    col = WARN if new else lerp(ARCH(0.36 + 0.24 * i / len(row)), WHITE, 0.25 if j < 5 else 0.5)
-                    q.fillRect(x0 + i * k, y0 + j * k, k, k, QColor(*col))
-        q.fillRect(z // 11, z - bar, z - 2 * (z // 11), bar, QColor(*tone))
+        q, k = QPainter(px), z // 22 if z % 22 < 5 else z / 22  # 24 and 48: a margin rather than uneven pixels
+        q.translate(z / 2 - 11 * k, z / 2 - 11 * k)
+        q.scale(k, k)
+        for dot in dots:
+            q.fillRect(*dot)
         q.end()
         icon.addPixmap(px)
     return icon
@@ -58,10 +38,14 @@ class Model(QObject):
         super().__init__()
         self.job, self.looking, self.state, self.log = None, False, {}, []
         self.reported, self.page = 0, None  # when the reports were seen to, and what they hold, as a text
+        self.left, self.drawn = 0, None  # when the window was closed; what the icon shows
+        self.watch = facts.Watch()
         self.conf = hub.settings()
         self.desk = window.Desk(
             "purple-palm-hub", "Purple Palm Dev Hub", "org.cactus.PurplePalmHub", self.make, "purplepalmhub", TOOL, stay=self.conf["background"]
         )
+        self.beat = QTimer(self)
+        self.beat.timeout.connect(self.sign)
         self.reload()
 
     def start(self):
@@ -69,8 +53,8 @@ class Model(QObject):
         if HERE == hub.HUB.home:
             self.desk.autostart(self.conf["background"])
         os.makedirs(hub.STATE, exist_ok=True)
-        self.watch = QFileSystemWatcher([hub.STATE])  # the command in a terminal may change things too
-        self.watch.directoryChanged.connect(self.reload)
+        self.files = QFileSystemWatcher([hub.STATE])  # the command in a terminal may change things too
+        self.files.directoryChanged.connect(self.reload)
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.tick)
         self.clock.start(60000)
@@ -104,14 +88,45 @@ class Model(QObject):
     def status(self, p):
         return hub.status(p, self.state)
 
+    @property
+    def away(self):
+        """Has nobody looked at the hub for a while?"""
+        return time.time() - self.left > AWAY
+
+    def scan(self):
+        """What the start shows: a list that grows while the laptop is looked through, see facts.start(); its end is None."""
+        rows = []
+
+        def run():
+            try:
+                for row in facts.start():
+                    rows.append(row)
+            finally:
+                rows.append(None)
+
+        threading.Thread(target=run, daemon=True).start()
+        return rows
+
+    def sign(self):
+        """The icon and what it says: the work under way fills the palm from below."""
+        job, new, now = self.job, hub.waiting(self.state), ("fresh" if self.checked else "unknown", 0, 1)
+        words = "Обновлений нет" if self.checked else "Обновления ещё не проверялись"
+        if job and job.code is None:
+            job.news()
+            part = job.progress(job.events, time.time(), job.console.secret)
+            now, words = ("running", 0, round(part * 21) / 21), job.title + (f": {round(part * 100)} %" if job.names else "")
+        elif job and job.code:
+            now, words = ("trouble", 0, 1), job.title + ": ошибка"
+        elif new:
+            now, words = ("updates", len(new), 1), "Доступны обновления: " + ", ".join(p.title for p in new)
+        if now != self.drawn:
+            self.drawn = now
+            self.desk.icon.setIcon(picture(*now))
+        self.desk.icon.setToolTip("Purple Palm Dev Hub\n" + words)
+
     def dress(self):
-        """The icon, what it says and its menu."""
-        new = hub.waiting(self.state)
-        self.desk.icon.setIcon(picture(len(new), RUN(0) if self.job else WARN if new else GOOD if self.checked else DIM))
-        names = ", ".join(p.title for p in new)
-        self.desk.icon.setToolTip(
-            "Purple Palm Dev Hub\n" + (self.job.title if self.job else "Доступны обновления: " + names if new else "Обновлений нет" if self.checked else "")
-        )
+        """The icon and its menu."""
+        self.sign()
         m = self.desk.menu
         m.clear()
         m.addAction("Открыть", self.desk.show)
@@ -154,8 +169,8 @@ class Model(QObject):
         self.reload()
         new = [p for p in hub.waiting(self.state) if not p.own and self.known(p).get("told") != self.known(p).get("target")]
         if new and self.conf["notify"] and not (self.desk.window and self.desk.window.isActiveWindow()):
-            names = ", ".join(p.title for p in new)
-            self.desk.say("Доступно обновление" if len(new) == 1 else "Доступны обновления", names + ".", "Открыть")
+            names, one = ", ".join(p.title for p in new), len(new) == 1
+            self.desk.say("Доступно обновление" if one else "Доступны обновления", names + ".", "Открыть", "show " + new[0].name if one else "")
         for p in new:
             hub.learn(p.name, told=self.known(p)["target"])
         self.renew()
@@ -170,10 +185,11 @@ class Model(QObject):
         if code == 10 and not self.desk.window and not self.job:
             self.restart()
         elif code == 1 and self.known(hub.HUB).get("why") == "packages" and self.conf["notify"]:
-            self.desk.say("Доступно обновление", "Для установки требуется пароль: " + hub.HUB.title + ".", "Открыть")
+            self.desk.say("Доступно обновление", "Для установки требуется пароль: " + hub.HUB.title + ".", "Открыть", "show " + hub.HUB.name)
 
     def closed(self):
         """The window has been closed; a second later there is no process any more if that was the end of the program."""
+        self.left = time.time()
         QTimer.singleShot(1000, self.renew)
 
     def restart(self):
@@ -183,13 +199,16 @@ class Model(QObject):
     # ── the work ──
     def work(self, title, args, programs):
         self.job = Job(title, args, programs, 100, 24)
+        self.job.progress = facts.Progress([p.name for p in programs], title == ui.REMOVAL, self.log)
         self.job.console.done = self.worked
         self.desk.stay = True  # even without a tray, until the result has been read
+        self.beat.start(1000)
         self.dress()
 
     def worked(self):
         """The command has ended: what it printed is kept for the journal."""
         job = self.job
+        self.beat.stop()
         job.news()
         os.remove(job.path)
         self.reload()
@@ -222,7 +241,7 @@ class Model(QObject):
             if not os.path.isdir(hub.STATE) and os.path.exists(self.desk.memory):  # it has gone with everything it knew
                 os.remove(self.desk.memory)
             return
-        if hub.HUB in job.names and not job.code and job.title != "Удаление" and HERE == hub.HUB.home:
+        if hub.HUB in job.names and not job.code and job.title != ui.REMOVAL and HERE == hub.HUB.home:
             return self.restart()
         self.dress()
 
@@ -236,6 +255,10 @@ class Model(QObject):
 
     def open(self, p):
         QProcess.startDetached(p.window[0], p.window[1:])
+
+    def web(self, p):
+        """The page of a program on GitHub."""
+        QDesktopServices.openUrl(QUrl("https://github.com/Purple-Palm/" + p.repo))
 
     def output(self, e):
         try:

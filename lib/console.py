@@ -204,7 +204,7 @@ class Job:
     """What the hub does with the programs right now: its own command in a console, and how far that is."""
 
     def __init__(self, title, args, names, w, h):
-        self.title, self.names = title, names
+        self.title, self.args, self.names = title, args, names
         self.path = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", f"purple-palm-hub-{os.getpid()}.events")
         open(self.path, "w").close()
         self.events, self.read = [], 0

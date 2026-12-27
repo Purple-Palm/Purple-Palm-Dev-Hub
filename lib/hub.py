@@ -412,7 +412,7 @@ PROGRAMS = [
     ArchUpdate("arch-update", "Arch Update", "Обновление системы: ответы на вопросы pacman, проверка результата, журнал.", "arch-update-cactus"),
     Program("battery-workout", "Battery Workout", "Тренировочные циклы батареи, заряд и напряжение каждой ячейки, заключение о её состоянии.", units=("battery-normal-mode",)),
     Program(
-        "fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером на HP 15-bw0xx.",
+        "fan-pilot", "Fan Pilot", "Вентиляторы, температура и нагрузка процессора, управление кулером.",
         full="check control", part="доступно наблюдение",
     ),  # fmt: skip
     Program(

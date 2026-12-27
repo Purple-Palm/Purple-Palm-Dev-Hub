@@ -98,6 +98,8 @@ printf 'Id=overdrive.service\\nLoadState=not-found\\nActiveState=inactive\\n'
     ok("a laptop without a thermometer", words(fan) == ["900", "об/мин", "", "900 об/мин"], live.look(fan))
     put("run/fan-pilot/state.json", json.dumps(dict(t=now, temp=41.0, rpm=0, steers=False, fans=[])))
     ok("one that does not tell the speed", words(fan) == ["41", "°C", "", "41 °C"], live.look(fan))
+    put("run/fan-pilot/state.json", json.dumps(dict(t=now, temp=41.0, rpm=0, steers=True, fans=[])))
+    ok("one that stands still", words(fan)[2:] == ["кулер остановлен", "41 °C, кулер остановлен"], live.look(fan))
     put("run/fan-pilot/state.json", json.dumps(dict(t=now - 60, temp=57.3, rpm=1700)))
     ok("old news are none", live.look(fan) == {}, live.look(fan))
     put("run/fan-pilot/state.json", "[1, ")
@@ -114,7 +116,7 @@ printf 'Id=overdrive.service\\nLoadState=not-found\\nActiveState=inactive\\n'
     live.look(monitor)
     put("proc/stat", "cpu  0 0 0 0 0\ncpu0 150 0 150 800 0 0\ncpu1 0 0 0 1100 0 0\n")
     d = live.look(monitor)
-    ok("the cores", [d["value"], d["unit"], d["more"], d["cores"]] == ["50", "% нагрузка", "2 потока процессора", [1.0, 0.0]], d)
+    ok("the cores", [d["value"], d["unit"], d["more"], d["cores"]] == ["50", "% нагрузка", "2 потока", [1.0, 0.0]], d)
     put("run/overdrive/state.json", json.dumps(dict(t=time.time(), title="«Тихий»")))
     ok("the profile", words(monitor)[2:] == ["профиль «Тихий»", "нагрузка 0 %, профиль «Тихий»"], live.look(monitor))
 
@@ -136,11 +138,41 @@ printf 'Id=overdrive.service\\nLoadState=not-found\\nActiveState=inactive\\n'
     w = facts.Watch()
     w.on(True), w.on(True)
     end = time.time() + 5
-    while not w.now and time.time() < end:
+    while not w.services and time.time() < end:
         time.sleep(0.01)
     ok("somebody watches beside the window", set(w.now) == {p.name for p in hub.PROGRAMS} and w.services["fan-pilot"][0] == "runs", (w.now, w.services))
     w.on(False)
     ok("until the window goes", w.end is None)
+
+
+def charts():
+    ok("nothing to draw", facts.column(T + "/run/fan-pilot/history.csv", 1) == [] == facts.charge() == facts.updates())
+    put("run/fan-pilot/history.csv", "t,temp,rpm,target,load,mode\n" + "".join(f"{1700000000 + 5 * i},{40 + i % 50}.0,1700,0,0.1,auto\n" for i in range(3000)) + "17")
+    rows = facts.column(T + "/run/fan-pilot/history.csv", 1)
+    ok("the last numbers of a long file", len(rows) == facts.POINTS and rows[-1] == 89.0 and rows[-50] == 40.0, (len(rows), rows[-3:]))
+    put("run/palm-monitor/samples.csv", "t,ghz,watt,load\n1,2.0,5.1,0.25\n2,2.0,,x\n3,2.0,5.0,0.50\n")
+    ok("what is no number is left out", facts.column(T + "/run/palm-monitor/samples.csv", 3) == [0.25, 0.5], facts.column(T + "/run/palm-monitor/samples.csv", 3))
+    put("bin/busctl", """#!/bin/sh
+[ "$*" = "--json=short --timeout=2 call org.freedesktop.UPower /org/freedesktop/UPower/devices/battery_BAT0 org.freedesktop.UPower.Device GetHistory suu charge 43200 160" ] || exit 1
+echo '{"type":"a(udu)","data":[[[1700000300,81.0,2],[1700000200,0.0,0],[1700000100,82.0,2],[1700000000,84.0,2]]]}'
+""", 0o755)  # fmt: skip
+    ok("the battery as UPower remembers it", facts.charge() == [0.84, 0.82, 0.81], facts.charge())
+    put("bin/busctl", "#!/bin/sh\necho 'Call failed: The name is not activatable' >&2\nexit 1\n", 0o755)
+    ok("or nothing without UPower", facts.charge() == [], facts.charge())
+    logs = "home/.local/state/arch-update-auto/logs/"
+    put(logs + "2026-12-20_10-00-00.json", json.dumps(dict(verdict=0, changed=["a"] * 10)))
+    put(logs + "2026-12-24_10-00-00.json", json.dumps(dict(verdict=1, changed=["a"] * 40)))
+    steps = facts.updates()
+    ok("the sizes of the last updates as steps", steps == [0.25] * 80 + [1.0] * 80, (len(steps), sorted(set(steps))))
+
+    w = facts.Watch()
+    w.on(True)
+    end = time.time() + 5
+    while len(w.past) < 4 and time.time() < end:
+        time.sleep(0.01)
+    w.on(False)
+    ok("every chart has points between 0 and 1", set(w.past) == {p.name for p in hub.PROGRAMS} and all(0 <= v <= 1 for past in w.past.values() for v in past), w.past.keys())
+    ok("and that of the temperature the right ones", len(w.past["fan-pilot"]) > 100 and w.past["fan-pilot"][-1] == (89 - 30) / 65, w.past["fan-pilot"][-3:])
 
 
 def pages():
@@ -220,6 +252,7 @@ if __name__ == "__main__":
         names()
         laptop()
         programs()
+        charts()
         pages()
         progress()
     finally:

@@ -9,7 +9,7 @@ os.environ["HOME"] = tempfile.mkdtemp(prefix="hub-ui-")
 from PyQt6.QtDBus import QDBusConnection
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
-import hub, report, sample, tray, ui, window
+import art, facts, hub, icon, report, sample, tray, ui, window
 from console import Console
 from pixels import *
 
@@ -28,18 +28,77 @@ def text(c):
     return "\n".join("".join(row) for row in c.ch)
 
 
-def seen(a, w=135, h=38):
+def seen(a, w=135, h=38, at=9):
+    """What the screens show at last, and what can be clicked."""
     c = Canvas(w, h)
     a.draw(c, NOW)
+    a.draw(c, NOW + at)
     return text(c), [key for *_, key in c.hits]
 
 
-def screens():
-    scene = dict(sample.scenes(NOW))
-    a = scene["list"]
-    ok("the program with something new is chosen", a.rows[a.at].name == "fan-pilot")
+def start():
+    """The palm, and what is found on the laptop."""
+    page, keys = seen(sample.started(NOW, 0.5), at=0.5)
+    ok("the hub starts with the palm", "Любая клавиша" in page and "ИНИЦИАЛИЗАЦИЯ" not in page and keys == ["skip"], page)
+    a = sample.started(NOW, 2.0)
+    page = seen(a, at=2.0)[0]
+    ok("then it looks for the programs", "HP Laptop 15-bw0xx" in page and "ИНИЦИАЛИЗАЦИЯ СИСТЕМЫ" in page and "● установлена" in page and "Обновление системы" not in page, page)
+    a = sample.started(NOW, 3.0)
+    page, keys = seen(a)
+    ok("and after three seconds the tiles are there", not a.start and "tile 3" in keys and "Вентиляторы и температура" in page, page)
+    a = sample.started(NOW, 0.5)
+    a.key("wheelup")
+    ok("the mouse may be moved meanwhile", a.start)
     a.key("enter")
-    ok("Enter updates it", a.m.did == [("work", "Обновление", ["install", "fan-pilot"], [a.rows[a.at]])], a.m.did)
+    ok("any key ends it and does nothing else", not a.start and a.screen == "menu" and not a.m.did, (a.screen, a.m.did))
+
+    rows = sample.LAPTOP[:3]
+    m = sample.Model(NOW)
+    m.away, m.scan = True, lambda: rows
+    a, c = sample.app(m), Canvas(135, 38)
+    for i in range(100):
+        a.draw(c, NOW + i / 20)
+    ok("nothing is claimed that has not been found", a.start and "HP Laptop" in text(c) and "Процессор, память" not in text(c) and "● установлена" not in text(c), text(c))
+    rows += [("Arch Update", "", "fine"), None]
+    for i in range(100, 160):
+        a.draw(c, NOW + i / 20)
+    ok("and it goes on as soon as there is an answer", not a.start and "tile 0" in [key for *_, key in c.hits])
+    m = sample.Model(NOW)
+    m.away, m.conf["motion"] = True, False
+    ok("without motion there is no start", not sample.app(m).start)
+    a = sample.started(NOW, 0.5)
+    a.key("show fan-pilot")
+    ok("a notification leads past it to its program", not a.start and a.screen == "page" and a.rows[a.at].name == "fan-pilot")
+
+
+def screens():
+    fresh = lambda name: dict(sample.scenes(NOW))[name]
+    a = fresh("menu")
+    ok("the program with something new is chosen", a.rows[a.at].name == "fan-pilot")
+    page, keys = seen(a)
+    ok("a tile shows what its program shows", all(s in page for s in ("Arch Update", "последнее 24.12", "% заряд", "1 700 об/мин", "○ не установлена", "▲ обновление")), page)
+    ok("and offers to install one that is not there", "do install palm-monitor" in keys and "do install fan-pilot" not in keys, keys)
+    places = []
+    for k in "up", "right", "down", "down", "left", "left":
+        a.key(k)
+        places.append(a.at)
+    ok("the arrows go from tile to tile", places == [0, 1, 3, 3, 2, 1], places)
+    a.key("tile 2")
+    ok("a click opens the page of a program", a.screen == "page" and a.rows[a.at].name == "fan-pilot")
+    page, keys = seen(a)
+    ok("with everything about it", all(s in page for s in ("57 °C, 1 700 об/мин", "работает с", "полная поддержка", "изменений: 3", "310 КБ", "Лопасти на экране", "Обновление")), page)
+    ok("in a narrow window whether the laptop is supported", "Этот ноутбук" in seen(a, 84, 24)[0] and "полная поддержка" in seen(a, 84, 24)[0], seen(a, 84, 24)[0])
+    a.key("web")
+    a.key("enter")
+    ok("Enter updates it", a.m.did == [("web", a.rows[2]), ("work", "Обновление", ["install", "fan-pilot"], [a.rows[2]])], a.m.did)
+    a = fresh("page")
+    a.key("right")
+    a.key("enter")
+    ok("the arrows choose what is done", a.m.did == [("open", a.rows[2])], a.m.did)
+    a.key("down")
+    ok("and the next program", a.at == 3 and a.button == 0 and "Установить" in seen(a)[0] and "Будет добавлено" in seen(a)[0], seen(a)[0])
+    a.key("enter")
+    ok("which is installed", a.m.did[-1][:3] == ("work", "Установка", ["install", "palm-monitor"]), a.m.did)
 
     a = sample.app(sample.Model(NOW, new="fan-pilot battery-workout"))
     a.key("space")
@@ -47,24 +106,31 @@ def screens():
     a = sample.app(sample.Model(NOW, new=""))
     a.key("space")
     ok("or looks for something new", a.m.did == [("look",)], a.m.did)
-
-    a.key("row 3")
-    ok("a click chooses a program that is not installed", "do install" in seen(a)[1] and "do remove" not in seen(a)[1])
-    a.key("row 0")
     a.key("ы")
     ok("the letters work in the Russian layout", a.screen == "settings", a.screen)
     a.key("down")
     a.key("space")
     ok("a setting changes", a.m.did[-1] == ("set", "notify", False), a.m.did)
-    a.key("pick 4 13")
+    a.key("pick 9 13")
     ok("the slider jumps to a click", a.m.did[-1] == ("letters", ui.SIZES[13]), a.m.did)
-    a.key("less 4")
+    a.key("less 9")
     ok("and goes back by one", a.m.did[-1] == ("letters", 14), a.m.did)
     a.key("esc")
-    ok("Esc leads back", a.screen == "list")
+    ok("Esc leads back", a.screen == "menu")
+    a.key("backtab")
+    a.key("tab")
+    a.key("tab")
+    ok("Tab goes round", a.screen == "journal", a.screen)
 
-    fresh = lambda name: dict(sample.scenes(NOW))[name]
-    a = scene["question"]
+    a = fresh("trouble")
+    page, keys = seen(a)
+    ok("a service that has failed is told on its tile", "✗ ошибка службы" in page and "Служба завершилась с ошибкой." in page and "57" not in page, page)
+    ok("and a new version of the hub in the corner", "show purple-palm-hub" in keys and "доступна новая версия хаба" in seen(a, 84, 24)[0], keys)
+    a.key("show purple-palm-hub")
+    a.key("enter")
+    ok("where a click leads to its update", a.screen == "work" and a.m.did == [("work", "Обновление", ["install", "purple-palm-hub"], [a.me])], a.m.did)
+
+    a = fresh("question")
     ok("at first there is a question about the reports", a.choice == 0 and "Не отправлять" in seen(a)[0] and "Показать содержимое отчётов" in seen(a, 84, 24)[0])
     a.key("esc")
     ok("Esc means no", a.m.did == [("permit", False)] and not a.ask, a.m.did)
@@ -75,49 +141,85 @@ def screens():
     a.key("choice 2")
     ok("the third shows what is in them", a.m.did == [("show_reports",)] and a.screen == "reports" and "k10temp" in seen(a)[0], a.m.did)
     a.key("esc")
-    ok("and then the question is still there", a.screen == "list" and a.ask and a.ask[0] == "Отчёты разработчику", a.screen)
-    a = scene["settings"]
+    ok("and then the question is still there", a.screen == "menu" and a.ask and a.ask[0] == "Отчёты разработчику", a.screen)
+    a = fresh("settings")
     lines = [line[1] for _, lines in a.settings for line in lines]
     ok("every setting fits in the smallest window", not [s for s in lines if s not in seen(a, 84, 24)[0]] and "Обновления системы" in lines, seen(a, 84, 24)[0])
-    a.key("flip 5")
+    a.key("flip 3")
     ok("a kind of report is switched there", a.m.did == [("set", "laptop", False)], a.m.did)
     a = sample.app(sample.Model(NOW, here="fan-pilot"))
     a.key("s")
     ok("those of Arch Update only if it is installed", "Обновления системы" not in seen(a)[0])
-    a.key("up")
-    a.key("enter")
-    ok("the last line shows the reports", a.m.did == [("show_reports",)] and a.screen == "reports", a.m.did)
+    a.key("flip 6")
+    ok("a line shows the reports", a.m.did == [("show_reports",)] and a.screen == "reports", a.m.did)
     a.key("esc")
     ok("and leads back to the settings", a.screen == "settings" and not a.ask, a.screen)
 
-    a = scene["remove"]
+    a = fresh("remove")
     ok("nothing is chosen in a hurry: the first answer is to cancel", a.choice == 0 and a.ask[2][0][1] is None)
     a.key("enter")
     ok("and changes nothing", a.ask is None and not a.m.did, a.m.did)
-    a.key("do remove")
+    a.key("do remove battery-workout")
     a.key("choice 2")
-    ok("the last one removes the settings too", a.m.did[-1][2] == ["remove", a.rows[a.at].name, "--purge"], a.m.did)
+    ok("the last one removes the settings too", a.m.did[-1][1:] == ("Удаление", ["remove", "battery-workout", "--purge"], [a.rows[1]]), a.m.did)
+    a = fresh("leave")
+    ok("the hub asks before it goes", "Установленные программы продолжат работать" in seen(a)[0] and a.choice == 0)
+    a.key("choice 2")
+    names = [p.name for p in a.m.did[-1][3]]
+    ok("and can take the programs with it", a.m.did[-1][2] == ["remove", "all"] and names == ["battery-workout", "fan-pilot", "arch-update", "purple-palm-hub"], a.m.did)
 
-    a = scene["unfit"]
-    ok("a program that does not fit says why and cannot be installed", "Поддерживаются только" in seen(a)[0] and "do install" not in seen(a)[1])
-    a = scene["closed"]
-    ok("a closed repository offers to sign in", "do login" in seen(a)[1])
-    a = sample.app(sample.Model(NOW, here="palm-monitor", new="", palm_monitor=dict(trouble="closed")))
-    a.key("row 3")
-    a.rows[a.at].here = "overdrive"
+    a = fresh("unfit")
+    page, keys = seen(a)
+    ok("a program that does not fit says why and cannot be installed", "Поддерживаются только" in page and "do install palm-monitor" not in keys, page)
+    a = fresh("closed")
     page, keys = seen(a, 84, 24)
-    ok("also for an installed program, whose old name is told", "do login" in keys and "do open" in keys and "do remove" in keys and "Overdrive" in page, page)
-    a = scene["login"]
+    ok("a closed repository offers to sign in", all(f"do {what} palm-monitor" in keys for what in ("login", "open", "remove")) and "требуется вход в GitHub" in page, page)
+    ok("the old name of a program is told", "прежняя версия, Overdrive" in page, page)
+    a = fresh("login")
     page, keys = seen(a)
     ok("the code for GitHub is ready to be pasted", a.m.did == [("invite", "WDJB-MJHT")] and "ВХОД В GITHUB ─" in page and "Код скопирован" in page, (a.m.did, page))
     seen(a), a.key("enter")
     ok("Enter opens the page once more", a.m.did == [("invite", "WDJB-MJHT")] * 2 and "enter#hint" in keys, a.m.did)
-    a = scene["work"]
+    a = fresh("work")
     a.key("q")
     ok("while something is done the keys belong to it", a.m.job.console.typed == ["q"] and not a.quit)
-    a = scene["done"]
+    ok("it says how far it is", "Установка" in seen(a)[0] and " 6" in seen(a, 84, 24)[0] and "Не выключайте компьютер" in seen(a)[0], seen(a, 84, 24)[0])
+    ok("the others are named one after the other", "ОБНОВЛЕНИЕ: FAN PILOT, 2 ИЗ 3" in seen(fresh("several"))[0])
+    a = fresh("done")
+    page = seen(a)[0]
+    ok("the end is told in words", "Программа обновлена" in page and "Открыть" in page and "К программам" in page, page)
     a.key("enter")
-    ok("afterwards Enter leads back to the program", a.m.did == [("finish",)] and a.screen == "list" and a.rows[a.at].name == "fan-pilot", a.m.did)
+    ok("afterwards Enter opens the program", a.m.did == [("open", a.rows[2].p), ("finish",)] and a.screen == "menu" and a.rows[a.at].name == "fan-pilot", a.m.did)
+    a = fresh("done")
+    a.key("esc")
+    ok("and Esc leads back", a.m.did == [("finish",)] and a.screen == "menu", a.m.did)
+    a = fresh("failed")
+    page = seen(a)[0]
+    a.key("enter")
+    ok("what did not work can be repeated", "Не удалось загрузить программу" in page and a.m.did == [("finish",), ("work", "Обновление", ["install", "fan-pilot"], [a.rows[2].p])], (a.m.did, page))
+    a = fresh("journal")
+    a.key("down")
+    a.key("enter")
+    ok("the journal shows what came out", a.m.did == [] and a.screen == "output" and "строка 0" in seen(a)[0])
+    a.key("end")
+    ok("up to its end", "строка 59" in seen(a, 84, 24)[0], seen(a, 84, 24)[0])
+
+
+def drawings():
+    """The pictures of the programs at any size, with any numbers."""
+    r, wrong = random.Random(2), []
+    for n in range(14, 65, 2):
+        for name, live in (
+            ("arch-update", {}), ("battery-workout", dict(cells=[r.random() for _ in range(r.randint(1, 6))])), ("purple-palm-hub", {}),
+            ("palm-monitor", dict(cores=[r.random() for _ in range(r.choice((1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 128)))])),
+            ("fan-pilot", dict(rpm=r.randint(0, 9000), top=r.choice((3000, 5700)))),
+        ):  # fmt: skip
+            m = art.picture(name, n, live, 1.5, r.random())
+            if len(m) != n or {len(row) for row in m} != {n} or not any(any(row) for row in m):
+                wrong.append((name, n, live))
+    ok("every picture fills its square", not wrong, wrong[:3])
+    loud = lambda m: max(max(p) - min(p) for row in m for p in row if p)
+    ok("and is grey while its program is not there", loud(ui.pale("fan-pilot", 26)) < 60 < 200 < loud(art.picture("fan-pilot", 26)), loud(ui.pale("fan-pilot", 26)))
 
 
 def parts():
@@ -145,7 +247,8 @@ def parts():
 def monkey(rounds=4000):
     """Any key and any click in any order, in windows of any size: nothing may break."""
     r = random.Random(5)
-    keys = "up down left right enter space esc s j q ы о й home end pgup pgdn wheelup wheeldown drag drop ctrl-c f5 back x".split()
+    keys = "up down left right enter space esc s j q ы о й home end pgup pgdn wheelup wheeldown drag drop ctrl-c f5 back tab backtab x".split()
+    keys += ["show fan-pilot", "show purple-palm-hub"]
     n = 0
     while n < rounds:
         for name, a in sample.scenes(NOW):
@@ -201,18 +304,44 @@ def console():
     ok("Ctrl+C ends it", wait(lambda: k.code is not None) and k.code == -2, k.code)
 
 
-def icon():
-    """The menu of the icon in the tray."""
+def sign():
+    """The icon in the tray, what it says and its menu."""
+    palm = icon.cells("unknown")
+    signs = {(what, n): {k: v for k, v in icon.cells(what, n).items() if k not in palm} for what, n in (("fresh", 0), ("trouble", 0), *(("updates", n) for n in range(1, 40)))}
+    ok("a sign stands beside the palm", all(signs.values()) and all(palm.keys() <= icon.cells(*a).keys() for a in signs) and signs["updates", 9] == signs["updates", 39] != signs["updates", 8])
+    ok("and within the icon", all(0 <= x < 22 and 0 <= y < 22 for a in signs for x, y in icon.cells(*a)))
+    full = lambda part: sum(v[3] == 255 for v in icon.cells("running", 0, part).values())
+    ok("the palm fills while something is done", 0 == full(0) < full(0.3) < full(0.6) < full(1) == len(palm), (full(0), full(0.3), full(0.6), full(1)))
+    with open(ROOT + "/share/purplepalmhub.svg") as f:
+        ok("the icon for menus is the same palm", f.read() == icon.svg())
+
     m, asked = tray.Model(), []
     m.command = lambda what, then: asked.append((what, then))
     entry = lambda: next(a for a in m.desk.menu.actions() if a.text() == "Проверить обновления")
+    ok("before the first look the palm is grey", m.drawn[0] == "unknown" and "не проверялись" in m.desk.icon.toolTip(), m.desk.icon.toolTip())
     m.look()
     hub.learn("fan-pilot", target="new")
+    hub.write(hub.STATE + "/state.json", hub.state() | dict(checked=int(time.time()), online=True))
     m.reload()  # the command writes down what it found before it ends
     asked[0][1](0, "")
-    ok("after a look for updates another one can be asked for", entry().isEnabled() and not m.looking)
+    ok("after a look for updates another one can be asked for", entry().isEnabled() and not m.looking and m.drawn[0] == "fresh", m.drawn)
     entry().trigger()
     ok("and the window shows it", [what for what, _ in asked] == ["look", "look"] and m.desk.window.isVisible(), asked)
+    ok("which begins with the palm", m.desk.window.app.start)
+    rows = m.scan()
+    ok("and with what there is on this computer", wait(lambda: rows and rows[-1] is None) and [r[0] for r in rows[-5:-1]] == [p.title for p in hub.PROGRAMS], rows)
+    m.desk.window.close()
+    ok("another window soon after it does not", wait(lambda: not m.desk.window) and not m.away and not m.make().start)
+    m.work("Установка", ["list"], hub.PROGRAMS[:1])
+    ok("the icon shows that something is done", m.drawn[0] == "running" and m.desk.icon.toolTip().endswith("Установка: 0 %"), (m.drawn, m.desk.icon.toolTip()))
+    wait(lambda: m.job.code is not None)
+    ok("and when it is over", m.drawn[0] == "fresh" and not m.beat.isActive(), m.drawn)
+    m.finish()
+    m.work("Установка", ["install", "nothing"], hub.PROGRAMS[:1])
+    wait(lambda: m.job.code is not None)
+    ok("or did not work out", m.job.code and m.drawn[0] == "trouble", (m.job.code, m.drawn))
+    m.finish()
+    ok("until that has been read", m.drawn[0] == "fresh", m.drawn)
 
 
 def reports():
@@ -240,6 +369,7 @@ def reports():
         ended = wait(lambda: m.job.code is not None)
         ok(name, ended and m.job.code == 0 and asked[n:].count("report --send") == sent, (m.job.code, asked[n:]))
         m.finish()
+    m.left = time.time()
     a = ui.App(m)
     report.allow("daily", False)  # in a terminal
     a.key("s")
@@ -358,10 +488,12 @@ def around():
 
 if __name__ == "__main__":
     parts()
+    start()
     screens()
+    drawings()
     monkey()
     console()
-    icon()
+    sign()
     reports()
     pictures()
     around()
