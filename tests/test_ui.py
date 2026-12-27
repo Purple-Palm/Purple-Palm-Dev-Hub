@@ -11,7 +11,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QApplication
 import hub, report, sample, tray, ui, window
 from console import Console
-from draw import BG, Canvas
+from pixels import *
 
 qt = QApplication([])
 NOW = 1.7e9
@@ -118,6 +118,28 @@ def screens():
     a = scene["done"]
     a.key("enter")
     ok("afterwards Enter leads back to the program", a.m.did == [("finish",)] and a.screen == "list" and a.rows[a.at].name == "fan-pilot", a.m.did)
+
+
+def parts():
+    """The parts out of pixels, which all programs share."""
+    red, blue = (255, 0, 0), (0, 0, 255)
+    c = Canvas(84, 24)
+    c.pixels(2, 2, [[red], [None]])
+    c.pixels(2, 2, [[None], [blue]])
+    c.pixels(3, 2, [[blue]], half=1)
+    c.pixels(3, 2, [[red]])
+    ok("what is transparent keeps the other half of a cell", [(c.ch[2][x], c.fg[2][x], c.bg[2][x]) for x in (2, 3)] == [("▀", red, blue)] * 2, c.fg[2][2:4])
+    ok("the letters of every code from GitHub are there", all(len({len(r) for r in SIGNS[ch].split()}) == 1 and len(SIGNS[ch].split()) == 8 for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:- "))
+    whole, half = Canvas(84, 24), Canvas(84, 24)
+    end = letters(whole, 1, 1, "WDJB-MJHT"), letters(half, 1, 1, "WDJB-MJHT", k=0.5)
+    n = [sum(ch != " " or bg is not BG for r, b in zip(c.ch, c.bg) for ch, bg in zip(r, b)) for c in (whole, half)]
+    ok("they come together out of pixels", end == (2 + wide("WDJB-MJHT"),) * 2 and 0.2 * n[0] < n[1] < 0.95 * n[0], (end, n))
+    m = [[red if x % 5 else None for x in range(20)] for _ in range(20)]
+    count = lambda k: sum(p == red for r in assemble(m, k) for p in r)
+    ok("so do pictures", assemble(m, 1) is m and count(0) == 0 and count(0.2) < count(0.7) < count(1) == 320, (count(0), count(0.2), count(0.7)))
+    for values in [], [0.5], [1.0] * 140 + [i / 60 for i in range(60)]:
+        dots(c, 1, 5, 30, 3, values, ARCH)
+    ok("a chart draws its last points", c.ch[5][30] != " " and c.ch[5][1] == " " != c.ch[7][1], text(c))
 
 
 def monkey(rounds=4000):
@@ -335,6 +357,7 @@ def around():
 
 
 if __name__ == "__main__":
+    parts()
     screens()
     monkey()
     console()

@@ -144,29 +144,28 @@ class Canvas:
         """A click here is `key`; what stands behind '#' only tells places with the same answer apart."""
         self.hits.append((x, y, w, h, key))
 
-    def pixels(self, x, y, img):
-        """img: rows of colours or None (transparent), two rows per cell."""
-        for j in range(0, len(img) - 1, 2):
+    def pixels(self, x, y, img, half=0):
+        """img: rows of colours or None (transparent), two rows per cell; with half=1 it begins in the lower half of row y."""
+        none = [None] * len(img[0])
+        rows = [none] * half + img + [none] * ((half + len(img)) % 2)
+        for j in range(0, len(rows), 2):
             yy = y + j // 2
             if not 0 <= yy < self.h:
                 continue
             ch, f, b = self.ch[yy], self.fg[yy], self.bg[yy]
-            for i, (p, q) in enumerate(zip(img[j], img[j + 1]), x):
+            for i, (p, q) in enumerate(zip(rows[j], rows[j + 1]), x):
                 if p is None and q is None or not 0 <= i < self.w:
                     continue
-                if p == q:
-                    ch[i] = " "
-                    b[i] = p
-                elif p is None:
-                    ch[i] = "▄"
-                    f[i] = q
+                if p is None:
+                    p = f[i] if ch[i] == "▀" else b[i]
                 elif q is None:
-                    ch[i] = "▀"
-                    f[i] = p
+                    q = f[i] if ch[i] == "▄" else b[i]
+                if p == q:
+                    ch[i], b[i] = " ", p
+                elif p is BG:
+                    ch[i], f[i], b[i] = "▄", q, p
                 else:
-                    ch[i] = "▀"
-                    f[i] = p
-                    b[i] = q
+                    ch[i], f[i], b[i] = "▀", p, q
 
     def dim(self, k, y0=0, y1=None):
         """Fades rows towards the background: screens appear this way, and lie under a popup."""
@@ -187,12 +186,10 @@ def section(c, x, y, w, text, t=0, note="", ramp=ARCH):
     c.right(x + w, y, note, DIM)
 
 
-def pill(c, x, y, w, t=0, ramp=ARCH):
-    """The chosen line: a bright edge and a gradient that melts away over its last ten cells. The text goes over it: ' ▸ …'."""
-    for i in range(w):
-        k = 0.15 + 0.85 * min(1, (w - i) / 10) ** 1.5
-        c.put(x + i, y, " ", bg=lerp(BG, shade(ramp(i / w * 0.5 - t * 0.1), 0.45), k))
-    c.put(x, y, "▌", ramp(-t * 0.1))
+def pill(c, x, y, w, t=0, ramp=None):
+    """The chosen line: a plain plate with a pink edge, or with one in the colours of a ramp. The text goes over it."""
+    c.fill(x, y, w, 1, PANEL2)
+    c.put(x, y, "▌", ramp(-t * 0.1) if ramp else PINK)
 
 
 def switch(c, x, y, on):
@@ -224,13 +221,11 @@ def options(c, x, y, w, groups, row, hover=None):
         y += 1 + loose
         for name, value, words, why in lines:
             here = i == row
-            if here or over == str(i):
-                for q in range(wide):
-                    k = 0.26 * (1 if side else min(1, (wide - q) / 24)) if here else 0.35 * min(1, (wide - q) / 24)
-                    c.put(x + q, y, " ", bg=lerp(BG, ARCH(q / 130 + 0.02) if here else FAINT, k))
             if here:
-                c.put(x, y, "▌", PINK)
+                pill(c, x, y, wide)
                 chosen = y, why
+            elif over == str(i):
+                c.fill(x, y, wide, 1, PANEL)
             c.put(x + 3, y, name, WHITE if here else TEXT, bold=here)
             c.hit(x, y, wide, f"row {i}")
             if type(value) is tuple:
@@ -323,15 +318,15 @@ STARS = [
 ]
 
 
-def sky(c, t, ramp=ARCH, k=1.0):
-    """Stars that drift, and two thin waves near the bottom. Drawn last: it keeps two cells away from everything else, the
-    buttons of the window included."""
+def sky(c, t, ramp=ARCH, k=1.0, waves=True):
+    """Stars that drift, and two thin waves near the bottom, which go behind words but not behind tiles and pictures. Drawn last: it
+    keeps two cells away from everything else, the buttons of the window included."""
     t = math.floor(t * 6) / 6  # six steps a second look the same as thirty, and nearly every row stays as it was
     cells = []
     for sx, sy, speed, phase, ch in STARS[: max(1, c.w * c.h // 36)]:
         glow = (0.10 if ch in "·∙" else 0.18) * (0.675 + 0.325 * math.sin(t * 1.7 + phase))
         cells.append((int((sx - t * speed) % 1 * c.w) % c.w, int(sy * (c.h - 1)), ch, lerp(BG, ramp(sx + t * 0.02), glow * k)))
-    for j, (high, often, fast) in enumerate(((1.3, 0.045, 0.55), (0.9, 0.07, -0.4))):
+    for j, (high, often, fast) in enumerate(((1.3, 0.045, 0.55), (0.9, 0.07, -0.4)) if waves else ()):
         hue = math.floor(t * 1.44) / 48 + j * 0.3
         for x in range(c.w):
             v = math.sin(x * often + t * fast + j * 2) * high + math.sin(x * often * 0.37 - t * 0.3) * 0.6
